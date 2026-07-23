@@ -197,7 +197,7 @@ def ChanGainsIM(meta):
             # development NP 2.0; APGain = 80 for all AP
             # return 0 for LFgain (no LF channels)
             APgain = APgain + 80
-        elif (probeType == 2013):
+        elif (probeType == 2013) or (probeType == 2003): #added 2003
             # commercial NP 2.0; APGain = 80 for all AP
             APgain = APgain + 100
         else:
@@ -325,6 +325,36 @@ def ExtractDigital(rawData, firstSamp, lastSamp, dwReq, dLineList, meta):
         targI = byteN * 8 + (7 - bitN)
         digArray[i, :] = bitWiseData[targI, :]
     return (digArray)
+
+def get_neuropixel_version_from_meta(meta):
+    """
+    Get neuropixel version tag (3A, 3B1, 3B2) from the metadata dictionary
+    A useful resource is the following link:
+    https://billkarsh.github.io/SpikeGLX/help/parsing/
+    """
+    if "typeEnabled" in meta.keys():
+        return 1
+    prb_type = meta.get("imDatPrb_type")
+    # Neuropixel 1.0 either 3B1 or 3B2 (ask Olivier about 3B1)
+    if prb_type == 0:
+        if "imDatPrb_port" in meta.keys() and "imDatPrb_slot" in meta.keys():
+            return 1
+        else:
+            return 1
+    # Neuropixel 2.0 single shank
+    elif prb_type in [21]:
+        return 2
+    # Neuropixel 2.0 four shank
+    elif prb_type in [24, 2013, 2003]:
+        return 2
+    elif prb_type in [1100]:
+        return "NPultra"
+    elif prb_type in [2020]:
+        return "NP2QB"
+    elif prb_type in [1030]:
+        return "NHPlong"
+    else:
+        ValueError(f"Unknown neuropixel probe type {prb_type}")
 
 
 # Sample calling program to get a file from the user,
