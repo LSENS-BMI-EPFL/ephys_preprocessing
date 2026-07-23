@@ -55,8 +55,7 @@ class ExtendedTemplateModel(TemplateModel):
         nan_row_indices = df_to_drop.index[df_to_drop.isnull().all(1)].tolist()
         df = df.drop(nan_row_indices)
 
-
-        df['cluster_id'] = cluster_ids
+        df['cluster_id'] = df.index
         
         # Calculate all metrics
         df['amp'] = df['cluster_id'].apply(self.get_template_amplitude)
@@ -89,10 +88,11 @@ def load_phy_model(params_path):
 
 if __name__ == '__main__':
     # Load the extended model
-    model = load_phy_model('path/to/params.py')
-
+    model = load_phy_model(r"M:\analysis\Axel_Bisi\data\AB142\AB142_20241128_113227\Ephys\catgt_AB142_g0\AB142_g0_imec0\kilosort4\sorter_output\params.py")
+    print('model')
     # Create the dataframe
     df = model.create_metrics_dataframe()
-
+    print(df.head())
     # Save to TSV
-    model.save_metrics_tsv('path/to/cluster_info.tsv')
+    model.save_metrics_tsv(r"M:\analysis\Axel_Bisi\data\AB142\AB142_20241128_113227\Ephys\catgt_AB142_g0\AB142_g0_imec0\kilosort4\sorter_output\cluster_info_TEST.tsv")
+    print('saved')
