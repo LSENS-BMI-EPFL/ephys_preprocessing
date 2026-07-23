@@ -4,6 +4,7 @@ from loguru import logger
 import bombcell as bc
 import yaml
 
+import ephys_preprocessing
 from ephys_preprocessing.utils.readSGLX import readMeta
 from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, extract_ks_version, get_exp_datetime
 from ephys_preprocessing.utils.phylib_utils import load_phy_model
@@ -69,8 +70,14 @@ def main(input_dir, config):
                                               meta_file=path_to_meta,
                                               kilosort_version=kilosort_version,
                                               gain_to_uV=500) #hard-coded because imChan0apGain is missing in older recordings -> errors from bombcell
-            param.update({'savePlots':True, 'computeDrift':True, 'minPresenceRatio':0.0})
-
+            probe_type_for_bc = ephys_preprocessing.utils.readSGLX.get_neuropixel_version_from_meta(readMeta(path_to_meta))
+            assert probe_type_for_bc in [1,2], "probe type is not 1 or 2 for bombcell"
+            param.update({'savePlots':True, 'plotDetails':True, #TODO: remove for global
+                          'computeDrift':True, 'minPresenceRatio':0.0,
+                          'computeDistanceMetrics':True,
+                          'nRawSpikesToExtract':1000, 'saveMultipleRaw':True,
+                          'computeTimeChunks':True,
+                          'probeType':probe_type_for_bc}) #todo:check probe type
             logger.info('Running bombcell for IMEC probe {}.'.format(probe_id))
             # Compute quality metrics
             try:
@@ -81,7 +88,9 @@ def main(input_dir, config):
                 ephys_param = bc.get_ephys_parameters(kilosort_path)
 
                 # Compute all ephys properties - now defaults to ks_dir/bombcell
-                ephys_properties, ephys_param = bc.run_all_ephys_properties(kilosort_path, ephys_param, save_path=save_path)
+                ephys_properties, ephys_param = bc.run_all_ephys_properties(kilosort_path,
+                                                                            param=param, #was ephys_param,
+                                                                            save_path=save_path)
 
 
             except Exception as e:
