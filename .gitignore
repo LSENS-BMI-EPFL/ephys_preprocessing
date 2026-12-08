@@ -60,3 +60,21 @@ scripts/log/
 'preprocessing/preprocess_config.yaml' 
 '.idea/misc.xml' 
 /preprocessing/log/
+
+# --- ephys_preprocessing additions (2026-12 cleanup) ---
+.idea/
+.vagrant/
+Vagrantfile
+*.sif
+*.bak_*
+*.swp
+*.swo
+logs/
+config/config_snapshots/
+config/local/
+hpc/sites/*.env
+!hpc/sites/*.env.example
+inputs_*.txt
+!config/examples/*.txt
+failed_sessions*.txt
+main.py
