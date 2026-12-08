@@ -1,0 +1,22 @@
+# Docker Compose for a workstation with an NVIDIA GPU (on the clusters, use Apptainer: hpc/).
+#   export EPHYS_DATA_ROOT=... EPHYS_OUTPUT_ROOT=... EPHYS_MICE_INFO=...
+#   docker compose -f container/compose.yml build
+#   docker compose -f container/compose.yml run --rm ephys --session <mouse>/<session>/Ephys --config /opt/ephys/config/default.yaml
+# Paths are mounted at the same location inside the container, so configs and logs show real paths.
+services:
+  ephys:
+    image: ephys-pipeline:${EPHYS_VERSION:-0.2.0}
+    build:
+      context: ..
+      dockerfile: container/Dockerfile
+    runtime: nvidia
+    environment:
+      - EPHYS_DATA_ROOT
+      - EPHYS_OUTPUT_ROOT
+      - EPHYS_MICE_INFO
+      - NVIDIA_VISIBLE_DEVICES=all
+    volumes:
+      - ${EPHYS_DATA_ROOT}:${EPHYS_DATA_ROOT}
+      - ${EPHYS_OUTPUT_ROOT}:${EPHYS_OUTPUT_ROOT}
+      - ${EPHYS_MICE_INFO}:${EPHYS_MICE_INFO}:ro
+      - ../config:/opt/ephys/config:ro

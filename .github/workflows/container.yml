@@ -1,0 +1,52 @@
+# Build the pipeline image and publish it to the GitHub container registry (ghcr.io).
+# Runs on a version tag (v0.2.0 -> image tag 0.2.0) or by hand (Actions tab -> Run workflow).
+# On a cluster:  apptainer pull ephys-pipeline_0.2.0.sif docker://ghcr.io/lsens-bmi-epfl/ephys-pipeline:0.2.0
+name: Container image
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (e.g. 0.2.0-rc1)"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space (CUDA + torch image is ~10 GB to build)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Image tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then T="${{ inputs.tag }}"; else T="${GITHUB_REF_NAME#v}"; fi
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/ephys-pipeline" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: container/Dockerfile
+          build-args: VERSION=${{ steps.tag.outputs.tag }}
+          push: true
+          tags: ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.tag }}
+      - name: Smoke test (CPU)
+        run: |
+          I=${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.tag }}
+          docker run --rm $I --help
+          docker run --rm --entrypoint python3.11 $I -c "import spikeinterface, kilosort, bombcell, torch; print(spikeinterface.__version__, kilosort.__version__, torch.__version__)"
+          docker run --rm --entrypoint sh $I -c "ls /opt/tools && test -x /opt/tools/CatGT-linux/runit.sh"
