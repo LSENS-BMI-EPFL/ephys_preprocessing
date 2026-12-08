@@ -40,5 +40,11 @@ def test_sessions_and_outputs(monkeypatch, tmp_path):
     res = CliRunner().invoke(cli, ["outputs", str(inputs), "--config", cfg])
     assert res.exit_code == 0, res.output
 
+    inputs.write_text("AB001/AB001_20250101_100000/Ephys 0\nAB002/AB002_20250101_100000/Ephys\n")
+    res = CliRunner().invoke(cli, ["outputs", str(inputs), "--config", cfg, "--split", str(tmp_path / "split")])
+    assert res.exit_code == 1  # AB002 has no output at all
+    assert (tmp_path / "split/complete_inputs.txt").read_text() == "AB001/AB001_20250101_100000/Ephys 0\n"
+    assert (tmp_path / "split/failed_inputs.txt").read_text() == "AB002/AB002_20250101_100000/Ephys\n"
+
     res = CliRunner().invoke(cli, ["sessions", str(raw), "--missing", "--config", cfg])
     assert "AB001" not in res.output.splitlines()[-1]
