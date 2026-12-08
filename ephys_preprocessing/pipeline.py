@@ -59,12 +59,10 @@ STEP_NAMES = [s for s, _ in STEPS]
 def resolve_processed_dir(input_dir: Path, config: dict) -> Path:
     """Output session folder <output_path>/<mouse>/<session>/Ephys for a raw .../<mouse>/[Recording/]<session>/Ephys."""
     input_dir = Path(input_dir)
-    mouse_name = input_dir.parents[2].name
-    if mouse_name == "data":
-        mouse_name = input_dir.parents[1].name
-    session_name = input_dir.name
-    if session_name == "Ephys":
-        session_name = input_dir.parents[0].name
+    session_name = input_dir.parent.name if input_dir.name == "Ephys" else input_dir.name
+    # Session folders are named <mouse>_<YYYYMMDD>_<HHMMSS> (the layout above them varies:
+    # <mouse>/<session> or <mouse>/Recording/<session>)
+    mouse_name = session_name.split("_")[0]
     processed_dir = Path(config["output_path"]) / mouse_name / session_name / "Ephys"
     return Path(rewrite_path(processed_dir, mouse_name, config.get("data_dir_rewrites")))
 

@@ -36,6 +36,7 @@ dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3"]
 
 [project.scripts]
 ephys-preprocess = "ephys_preprocessing.pipeline:cli"
+ephys-check = "ephys_preprocessing.checks:cli"
 
 [project.urls]
 Repository = "https://github.com/LSENS-BMI-EPFL/ephys_preprocessing"
