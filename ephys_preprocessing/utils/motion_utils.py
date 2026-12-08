@@ -102,7 +102,7 @@ def _sample2v(ap_file):
     return s2v["ap"][0]
 
 
-def _read_spikeglx_bin(bin_file: Path, load_sync_channel: bool = False):
+def _read_spikeglx_bin(bin_file: Path, load_sync_channel: bool = False): # NB: this does not work
     import spikeinterface.full as si
     from probeinterface import read_spikeglx as pi_read_spikeglx
 
@@ -219,6 +219,7 @@ def run(
     #    shutil.rmtree(motion_folder)
 
     log.info("Loading %s", folder_path)
+
     import spikeinterface.extractors as se
     rec = se.read_spikeglx(folder_path=folder_path, stream_name=stream_name)
     log.info("Recording: %s", rec)

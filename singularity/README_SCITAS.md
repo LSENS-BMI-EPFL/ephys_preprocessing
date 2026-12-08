@@ -109,3 +109,32 @@ rclone copy \
   --log-file rclone_transfer.log
 ````
 Make sure the filters are correct.
+
+
+# From work back to lab server - only files need for NWB conversion
+
+````bash
+rclone copy \
+  "MH035/" \
+  nas-sv:"Petersen-Lab/analysis/Axel_Bisi/data/MH035/" \
+  --filter "+ */" \
+  --filter "- **/*.bin" \
+  --filter "+ **/sync_event_times/**" \
+  --filter "+ **/*corrected*" \
+  --filter "+ **/*.meta" \
+  --filter "+ **/*.txt" \
+  --filter "+ **/*.json" \
+  --filter "+ **/*.npy" \
+  --filter "+ **/*.tsv" \
+  --filter "+ **/*.csv" \
+  --filter "+ **/*.parquet" \
+  --filter "+ **/*.pkl" \
+  --filter "+ **/*.png" \
+  --filter "- *" \
+  --transfers 8 \
+  --checkers 8 \
+  --progress \
+  --stats 30s \
+  --log-level INFO \
+  --log-file rclone_transfer.log
+````

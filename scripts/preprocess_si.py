@@ -23,15 +23,15 @@ import click
 from loguru import logger
 from pathlib import Path
 
-log_dir = os.environ.get("EPHYS_LOG_DIR", "log")
-logger.add(
-    f"{log_dir}/preprocess_{{time}}.log",
-    colorize=True,
-    format="{name} {message}",
-    level="INFO",
-    rotation="10 MB",
-    retention="1 week",
-)
+#log_dir = os.environ.get("EPHYS_LOG_DIR", "log")
+#logger.add(
+#    f"{log_dir}/preprocess_{{time}}.log",
+#    colorize=True,
+#    format="{name} {message}",
+#    level="INFO",
+#    rotation="10 MB",
+#    retention="1 week",
+#)
 
 from ephys_preprocessing.preprocessing import (
     run_band_extractor,
@@ -73,14 +73,38 @@ def resolve_processed_dir(input_dir: Path, config: dict) -> Path:
 
 
 def find_catgt_folder(ephys_path: Path) -> Path:
-    """Return the single catgt_* folder inside an Ephys output directory."""
+    """Return the single catgt_* folder inside an Ephys output directory.
+
+    If multiple catgt_* folders are present, look for a sibling folder whose
+    name matches the catgt folder's suffix (i.e. catgt_<name> vs <name>,
+    e.g. catgt_MH036_g2 vs MH036_g2) and use that one. Falls back to the
+    first folder found if no unambiguous match exists.
+    """
     catgt_folders = list(ephys_path.glob("catgt_*"))
     if not catgt_folders:
         raise FileNotFoundError(f"No catgt folder found in {ephys_path}")
+
     if len(catgt_folders) > 1:
+        matches = []
+        for folder in catgt_folders:
+            suffix = folder.name.removeprefix("catgt_")
+            candidate = ephys_path / suffix
+            if candidate.is_dir():
+                matches.append(folder)
+
+        if len(matches) == 1:
+            logger.info(
+                f"Multiple catgt folders in {ephys_path}, using match "
+                f"based on sibling folder: {matches[0].name}"
+            )
+            return matches[0]
+
         logger.warning(
-            f"Multiple catgt folders in {ephys_path}, using: {catgt_folders[0].name}"
+            f"Multiple catgt folders in {ephys_path} and no unambiguous "
+            f"sibling-folder match found, using: {catgt_folders[0].name}"
         )
+        return catgt_folders[0]
+
     return catgt_folders[0]
 
 
@@ -97,6 +121,7 @@ def main(input_dir: Path, config_path: Path):
     :param config_path: Path to the YAML config file
     """
     with open(config_path, "r") as f:
+
         config = yaml.safe_load(f)
 
     input_dir = Path(input_dir)
@@ -117,7 +142,7 @@ def main(input_dir: Path, config_path: Path):
 
     # Resolve processed output directory
     processed_dir = resolve_processed_dir(input_dir, config)
-    logger.info(f"Output directory: {processed_dir}")
+    logger.info(f"Output/processed directory: {processed_dir}")
     pathlib.Path(processed_dir).mkdir(parents=True, exist_ok=True)
 
     mouse_name = processed_dir.parents[1].name  # …/{mouse}/{session}/Ephys
@@ -131,11 +156,14 @@ def main(input_dir: Path, config_path: Path):
         run_band_extractor.main(input_dir, config)
         logger.info(f"Finished band extraction in {elapsed()}.")
 
-
     if config["catgt"]["do"]:
         logger.info("Starting CatGT.")
-        run_catgt.main(input_dir, processed_dir, config["catgt"])
+        catgt_dir = run_catgt.main(input_dir, processed_dir, config["catgt"])
         logger.info(f"Finished CatGT in {elapsed()}.")
+
+    # If variable catgt does not exist
+    if "catgt_dir" not in locals():
+        catgt_dir = find_catgt_folder(processed_dir)
 
     # List of time spans to zero out in recording in secs, relative to start of recording
     if mouse_name == 'AB105':
@@ -150,6 +178,8 @@ def main(input_dir: Path, config_path: Path):
         timespans_list = [(2350, 2373), (2724, 2778)]
     elif mouse_name == 'AB149':
         timespans_list = [(3200, 3524)]
+    elif mouse_name == 'MH062':
+        timespans_list = [(4702, 1E9)]
     else:
         timespans_list = []
 
@@ -160,28 +190,34 @@ def main(input_dir: Path, config_path: Path):
 
     if config["motion"]["do"]:
         logger.info("Starting motion estimation.")
-        run_motion_estimation.main(processed_dir, config)
+        run_motion_estimation.main(catgt_dir, config)
         logger.info(f"Finished motion estimation in {elapsed()}.")
 
     if config["sorters"]["do"]:
         logger.info("Starting sorter.")
-        run_sorter.main(processed_dir, config)
+        run_sorter.main(catgt_dir, config)
+        #run_sorter.main(processed_dir, config)
         logger.info(f"Finished sorter in {elapsed()}.")
+
+    # If variable catgt does not exist
+    if "catgt_dir" not in locals():
+        catgt_dir = find_catgt_folder(processed_dir)
+
+    logger.info(f"From this one, using CatGT-based directory: {catgt_dir}")
 
     if config["bombcell"]["do"]:
         logger.info("Starting Bombcell quality metrics.")
-        run_py_bombcell.main(processed_dir, config)
+        run_py_bombcell.main(catgt_dir, config)
         logger.info(f"Finished Bombcell in {elapsed()}.")
 
     # --------------------------------------------------------------------------- #
     # Post- event times - requires event times and spike times from spike-sorting
     # --------------------------------------------------------------------------- #
 
-    catgt_dir = find_catgt_folder(processed_dir)
 
     if config["tprime"]["do"]:
         logger.info("Starting TPrime.")
-        run_tprime.main(catgt_dir, config["tprime"])
+        run_tprime.main(catgt_dir, config)
         logger.info(f"Finished TPrime in {elapsed()}.")
 
     if config["cwaves"]["do"]:

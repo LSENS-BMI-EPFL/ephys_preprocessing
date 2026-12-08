@@ -46,7 +46,7 @@ def get_exp_datetime(input_dir):
         "%Y%m%d_%H%M%S"
     ).strftime("%d.%m.%Y")
     logger.debug(f"Session {session_name} - Experiment datetime: {formatted_date}")
-    return formatted_date
+    return formatted_date # format: dd.mm.YY
 
 
 
@@ -61,6 +61,7 @@ def check_if_valid_recording(config, mouse_id, probe_id, date):
     """
     if mouse_id.startswith('AB') or mouse_id.startswith('MH'):
         path_to_probe_insertion_info = os.path.join(config['mice_info_path'], 'joint_probe_insertion_info.xlsx')
+        #path_to_probe_insertion_info = os.path.join(r'M:\share_internal\Axel_Bisi_Share\dataset_info', 'joint_probe_insertion_info.xlsx')
         print('Reading experimental metadata:', path_to_probe_insertion_info)
     else:
         path_to_probe_insertion_info = os.path.join(config['mice_info_path'], 'probe_insertion_info.xlsx')
@@ -78,17 +79,6 @@ def check_if_valid_recording(config, mouse_id, probe_id, date):
         (probe_info_df['probe_id'] == int(probe_id)) &
         (probe_info_df['date'] == date_dt)
      ]
-
-   #probe_info_df['date'] = probe_info_df['date'].astype(str)
-   #print(date, type(date), len(probe_info_df[probe_info_df.date==date]))
-   #print(probe_info_df.date.values)
-   #print(mouse_id,probe_id,date)
-   #print(len(probe_info_df.loc[(probe_info_df['mouse_name'] == mouse_id)
-   #                                  & (probe_info_df['probe_id'] == int(probe_id))]))
-   #probe_info = probe_info_df.loc[(probe_info_df['mouse_name'] == mouse_id)
-   #                                  & (probe_info_df['probe_id'] == int(probe_id))
-   #                                &  (probe_info_df['date']==date)
-   #                                  ]
 
     # Check if no entries for that mouse
     if probe_info.empty:
@@ -111,6 +101,7 @@ def get_probe_version(config,mouse_id,probe_id, date):
     """
     if mouse_id.startswith('AB') or mouse_id.startswith('MH'):
         path_to_probe_insertion_info = os.path.join(config['mice_info_path'], 'joint_probe_insertion_info.xlsx')
+        #path_to_probe_insertion_info = os.path.join(r'M:\share_internal\Axel_Bisi_Share\dataset_info', 'joint_probe_insertion_info.xlsx')
         print('Reading experimental metadata:', path_to_probe_insertion_info)
     else:
         path_to_probe_insertion_info = os.path.join(config['mice_info_path'], 'probe_insertion_info.xlsx')

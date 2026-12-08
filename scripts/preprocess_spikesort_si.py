@@ -15,7 +15,7 @@ logger.add("log/preprocess_spikesort_{time}.log", colorize=True,
 from ephys_preprocessing.preprocessing import (
     run_catgt,
     run_overstrike,
-    run_dredge,
+    run_motion_estimation,
     run_sorter,
     run_py_bombcell,
 )

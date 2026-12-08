@@ -189,7 +189,7 @@ class SessionPickerDialog(QDialog):
         # ibl_format lives next to the imec root for ks2, inside ks_dir for ks4+
         is_ks2          = ks_name.lower() == "kilosort2"
         ibl_format_path = imec / "ibl_format" if is_ks2 else ks_dir / "ibl_format"
-        metrics_path    = ks_dir / "cluster_bc_unitType.tsv"
+        metrics_path    = ks_dir / "cluster_bc_unitType.tsv" if is_ks2 else ks_dir / "sorter_output" / "cluster_bc_unitType.tsv"
         motion_path     = imec / "dredge_fast" / "motion"
 
         missing = []
@@ -203,6 +203,7 @@ class SessionPickerDialog(QDialog):
             missing.append(f"  *.ap.bin  →  {imec}")
 
         if missing:
+            print('Warning: missing data')
             return None, missing
 
         imec_part = next(
@@ -243,6 +244,7 @@ class SessionPickerDialog(QDialog):
 # ===========================================================================
 
 def load_data_with_spike_interface():
+    print('Loading recording:', RAW_PATH, STREAM_NAME)
     recording = si.read_spikeglx(folder_path=RAW_PATH, stream_name=STREAM_NAME)
     recording.reset_times()
     fs      = recording.sampling_frequency

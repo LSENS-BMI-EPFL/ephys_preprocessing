@@ -195,15 +195,19 @@ def compute_correlations(data, motion, min_spikes=50):
         else:
             r_fr, p_fr = pearsonr(mot_bins[valid_fr], fr[valid_fr])
 
+        # coverage ratio: fraction of recording the unit spans
+        coverage_ratio = (t[-1] - t[0]) / t_end if t_end > 0 else np.nan
+
         records.append({
-            'unit_id':   int(uid),
-            'label':     label,
-            'n_spikes':  int(n),
-            'r_amp':     float(r_amp),
-            'p_amp':     float(p_amp),
-            'r_fr':      float(r_fr),
-            'p_fr':      float(p_fr),
-            'depth':     depth,
+            'unit_id':        int(uid),
+            'label':          label,
+            'n_spikes':       int(n),
+            'r_amp':          float(r_amp),
+            'p_amp':          float(p_amp),
+            'r_fr':           float(r_fr),
+            'p_fr':           float(p_fr),
+            'depth':          depth,
+            'coverage_ratio': float(coverage_ratio),
         })
 
     return pd.DataFrame(records)
@@ -220,16 +224,25 @@ def load_presence_ratio(ks_dir, is_ks2):
 
     Returns a 1-D numpy array of presence ratio values, or None if not found.
     """
-    path = (ks_dir / "qMetrics" / "cluster_presence_ratio.tsv" if is_ks2
-            else ks_dir / "sorter_output" / "cluster_presenceRatio.tsv")
+    if is_ks2:
+        try:
+            path = ks_dir / "qMetrics" / "cluster_presence_ratio.tsv"
+        except FileNotFoundError:
+            path = ks_dir / "cluster_presence_ratio.tsv"
+    else:
+        path = ks_dir / "sorter_output" / "cluster_presenceRatio.tsv"
+
     if not path.exists():
         print(f"  [warn] presence ratio not found: {path}")
         return None
+
     df = pd.read_csv(path, sep='\t')
-    # Identify the ratio column robustly
-    col = next((c for c in df.columns if 'ratio' in c.lower() or 'presence' in c.lower()),
-               df.columns[-1])
-    return df[col].dropna().values
+    ratio_col = next((c for c in df.columns if 'ratio' in c.lower() or 'presence' in c.lower()),
+                     df.columns[-1])
+    id_col    = next((c for c in df.columns if 'id' in c.lower() or 'cluster' in c.lower()
+                      and c != ratio_col), None)
+    index = df[id_col].values if id_col else np.arange(len(df))
+    return pd.Series(df[ratio_col].values, index=index, name='presence_ratio').dropna()
 
 
 # ---------------------------------------------------------------------------
@@ -238,8 +251,8 @@ def load_presence_ratio(ks_dir, is_ks2):
 
 def _frac_nonsig(df, col_p, alpha):
     rows = []
-    for label in ['GOOD', 'MUA', 'ALL']:
-        sub = (df[df['label'].isin(KEEP_LABELS)] if label == 'ALL'
+    for label in ['GOOD', 'MUA', 'GOOD+MUA']:
+        sub = (df[df['label'].isin(KEEP_LABELS)] if label == 'GOOD+MUA'
                else df[df['label'] == label])
         sub = sub.dropna(subset=[col_p])
         rows.append({
@@ -252,17 +265,20 @@ def _frac_nonsig(df, col_p, alpha):
 
 def _pick_example_units(df, col_r, col_p, alpha):
     """
-    From GOOD/MUA units with valid r, return:
-      uid_corr   – unit with highest |r| (most correlated)
-      uid_indep  – unit with lowest |r| among those with p > alpha
+    From GOOD/MUA units with valid r, return three unit ids:
+      uid_corr  – highest |r|
+      uid_mid   – |r| closest to the median
+      uid_indep – lowest |r| among p > alpha
     """
     sub = df[df['label'].isin(KEEP_LABELS)].dropna(subset=[col_r, col_p])
     if sub.empty:
-        return None, None
-    uid_corr  = sub.loc[sub[col_r].abs().idxmax(), 'unit_id']
+        return None, None, None
+    abs_r     = sub[col_r].abs()
+    uid_corr  = int(sub.loc[abs_r.idxmax(), 'unit_id'])
+    uid_mid   = int(sub.loc[(abs_r - abs_r.median()).abs().idxmin(), 'unit_id'])
     nonsig    = sub[sub[col_p] > alpha]
-    uid_indep = nonsig.loc[nonsig[col_r].abs().idxmin(), 'unit_id'] if not nonsig.empty else None
-    return int(uid_corr), (int(uid_indep) if uid_indep is not None else None)
+    uid_indep = int(nonsig.loc[nonsig[col_r].abs().idxmin(), 'unit_id']) if not nonsig.empty else None
+    return uid_corr, uid_mid, uid_indep
 
 
 def _scatter_data_for_unit(data, motion, uid):
@@ -290,7 +306,8 @@ def _sq(ax):
     return ax
 
 
-def plot_results(results, run_data, run_motions, presence, alpha, save_path=None):
+def plot_results(results, run_data, run_motions, presence, alpha,
+                 session_info=None, save_path=None):
     """
     Single figure  (4 rows × 4 cols):
       Row 0 : fraction non-significant bar charts  (amp | FR)
@@ -311,23 +328,19 @@ def plot_results(results, run_data, run_motions, presence, alpha, save_path=None
     ex_data = run_data[ex_run]
     ex_mot  = run_motions[ex_run]
 
-    uid_amp_corr,  uid_amp_indep  = _pick_example_units(ex_df, 'r_amp', 'p_amp', alpha)
-    uid_fr_corr,   uid_fr_indep   = _pick_example_units(ex_df, 'r_fr',  'p_fr',  alpha)
+    uid_amp_corr, uid_amp_mid, uid_amp_indep = _pick_example_units(ex_df, 'r_amp', 'p_amp', alpha)
+    uid_fr_corr,  uid_fr_mid,  uid_fr_indep  = _pick_example_units(ex_df, 'r_fr',  'p_fr',  alpha)
 
     # --- figure -----------------------------------------------------------
-    fig = plt.figure(figsize=(16, 22))
-    fig.suptitle(
-        f"Motion correlation  |  α = {alpha}  |  "
-        + "  vs  ".join(leg_labels)
-        + f"  |  FR bin = {FR_BIN_SIZE} s",
-        fontsize=13,
-    )
-    gs = gridspec.GridSpec(5, 4, figure=fig)
+    fig = plt.figure(figsize=(16, 24))
+    id_line   = " | ".join(session_info) if session_info else ""
+    fig.suptitle(f"{id_line} | motion correlation", fontsize=10, y=0.99)
+    gs = gridspec.GridSpec(6, 4, figure=fig)
 
     # --- helpers ----------------------------------------------------------
     def _bar_panel(ax, col_p, title):
         fracs  = {n: _frac_nonsig(df, col_p, alpha) for n, df in results.items()}
-        labels = ['GOOD', 'MUA', 'ALL']
+        labels = ['GOOD', 'MUA', 'GOOD+MUA']
         x      = np.arange(len(labels))
         w      = 0.8 / len(run_names)
         for i, (name, color, lbl) in enumerate(zip(run_names, colors, leg_labels)):
@@ -338,13 +351,12 @@ def plot_results(results, run_data, run_motions, presence, alpha, save_path=None
                           color=color, alpha=0.85, label=lbl)
             for bar, n, v in zip(bars, ns, vals):
                 if np.isfinite(v):
-                    # n = number of units with a valid r in this label group
                     ax.text(bar.get_x() + bar.get_width() / 2,
-                            v + 0.02, f'{n} units',
+                            v + 0.04, f'{n}',
                             ha='center', va='bottom', fontsize=7)
         ax.set_xticks(x + w * (len(run_names) - 1) / 2)
         ax.set_xticklabels(labels)
-        ax.set_ylim(0, 1.25)
+        ax.set_ylim(0, 1.0)
         ax.set_ylabel('Fraction non-significant  (p > α)')
         ax.set_title(title, fontsize=9)
         leg = ax.legend(fontsize=8); leg.get_frame().set_visible(False)
@@ -373,12 +385,14 @@ def plot_results(results, run_data, run_motions, presence, alpha, save_path=None
         r_val = row[col_r]; p_val = row[col_p]
         valid = np.isfinite(x_vals) & np.isfinite(y_vals)
         ax.scatter(x_vals[valid], y_vals[valid],
-                   s=6, alpha=0.35, color='k', linewidths=0)
-        ax.set_xlabel(xlabel,  fontsize=8)
-        ax.set_ylabel(ylabel,  fontsize=8)
+                   s=4, alpha=0.3, color='k', linewidths=0)
+        ax.set_xlabel(xlabel,  fontsize=7)
+        ax.set_ylabel(ylabel,  fontsize=7)
+        ax.tick_params(labelsize=7)
         p_str = f'{p_val:.2e}' if p_val < 0.001 else f'{p_val:.3f}'
-        ax.set_title(f'{title_prefix}\nr={r_val:.2f}, p={p_str}', fontsize=8)
-        _sq(ax)
+        ax.set_title(f'{title_prefix}  (u{uid})\nr={r_val:.2f}, p={p_str}', fontsize=7)
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
 
     # --- Row 0: fraction bars --------------------------------------------
     _bar_panel(fig.add_subplot(gs[0, :2]), 'p_amp',
@@ -392,165 +406,216 @@ def plot_results(results, run_data, run_motions, presence, alpha, save_path=None
     _hist_panel(fig.add_subplot(gs[1, 2]), 'r_fr',  'GOOD', 'r(FR ~ motion)  GOOD')
     _hist_panel(fig.add_subplot(gs[1, 3]), 'r_fr',  'MUA',  'r(FR ~ motion)  MUA')
 
-    # --- Row 2: example scatter plots ------------------------------------
-    if uid_amp_corr is not None:
-        ms, a, _, _ = _scatter_data_for_unit(ex_data, ex_mot, uid_amp_corr)
-        _scatter_panel(fig.add_subplot(gs[2, 0]), uid_amp_corr,
-                       'r_amp', 'p_amp', ms, a,
-                       'Motion (µm)', 'Amplitude (µV)',
-                       f'Amp ~ motion  correlated\n(unit {uid_amp_corr})')
+    # --- Row 2: example scatters  (3 amp | 3 FR, non-square) -------------
+    gs2 = gridspec.GridSpecFromSubplotSpec(
+        2, 3, subplot_spec=gs[2, :], hspace=1.0, wspace=0.4,
+    )
+    ex_titles_amp = ['correlated', 'middle', 'independent']
+    ex_titles_fr  = ['correlated', 'middle', 'independent']
 
-    if uid_amp_indep is not None:
-        ms, a, _, _ = _scatter_data_for_unit(ex_data, ex_mot, uid_amp_indep)
-        _scatter_panel(fig.add_subplot(gs[2, 1]), uid_amp_indep,
-                       'r_amp', 'p_amp', ms, a,
-                       'Motion (µm)', 'Amplitude (µV)',
-                       f'Amp ~ motion  independent\n(unit {uid_amp_indep})')
+    for col, (uid, ttl) in enumerate(zip(
+            [uid_amp_corr, uid_amp_mid, uid_amp_indep], ex_titles_amp)):
+        if uid is not None:
+            ms, a, _, _ = _scatter_data_for_unit(ex_data, ex_mot, uid)
+            _scatter_panel(fig.add_subplot(gs2[0, col]), uid,
+                           'r_amp', 'p_amp', ms, a,
+                           'Motion (µm)', 'Amplitude (µV)',
+                           f'Amp  {ttl}')
 
-    if uid_fr_corr is not None:
-        _, _, mb, fr = _scatter_data_for_unit(ex_data, ex_mot, uid_fr_corr)
-        _scatter_panel(fig.add_subplot(gs[2, 2]), uid_fr_corr,
-                       'r_fr', 'p_fr', mb, fr,
-                       'Motion (µm)', 'Firing rate (Hz)',
-                       f'FR ~ motion  correlated\n(unit {uid_fr_corr})')
+    for col, (uid, ttl) in enumerate(zip(
+            [uid_fr_corr, uid_fr_mid, uid_fr_indep], ex_titles_fr)):
+        if uid is not None:
+            _, _, mb, fr = _scatter_data_for_unit(ex_data, ex_mot, uid)
+            _scatter_panel(fig.add_subplot(gs2[1, col]), uid,
+                           'r_fr', 'p_fr', mb, fr,
+                           'Motion (µm)', 'Firing rate (Hz)',
+                           f'FR  {ttl}')
 
-    if uid_fr_indep is not None:
-        _, _, mb, fr = _scatter_data_for_unit(ex_data, ex_mot, uid_fr_indep)
-        _scatter_panel(fig.add_subplot(gs[2, 3]), uid_fr_indep,
-                       'r_fr', 'p_fr', mb, fr,
-                       'Motion (µm)', 'Firing rate (Hz)',
-                       f'FR ~ motion  independent\n(unit {uid_fr_indep})')
+    # --- shared helper: histogram | violin | yield | unit count ----------
+    from scipy.stats import mannwhitneyu
 
-    # --- Row 3: presence ratio -------------------------------------------
-    valid_runs = [n for n in run_names if presence.get(n) is not None]
-    if valid_runs:
-        from scipy.stats import mannwhitneyu, ks_2samp
+    def _draw_distribution_row(row_idx, data_dict, xlabel, threshold, title_prefix):
+        """
+        Draw four panels in gs[row_idx, 0..3]:
+          col 0 – step histogram
+          col 1 – violin + box + strip + MW test
+          col 2 – yield curve (fraction > threshold)
+          col 3 – bar: total units vs units > threshold
+        data_dict : {run_name -> 1-D array-like of values}
+        """
+        active = [n for n in run_names if data_dict.get(n) is not None
+                  and len(data_dict[n]) > 0]
+        if not active:
+            return
 
-        ax_pr_hist = _sq(fig.add_subplot(gs[3, :2]))
-        ax_pr_viol = _sq(fig.add_subplot(gs[3, 2:]))
+        ax_hist  = fig.add_subplot(gs[row_idx, 0])
+        ax_viol  = fig.add_subplot(gs[row_idx, 1])
+        ax_yield = fig.add_subplot(gs[row_idx, 2])
+        ax_cnt   = fig.add_subplot(gs[row_idx, 3])
 
-        # --- Histogram (step style, cleaner than filled bars) ------------
-        for name in valid_runs:
-            color = colors[run_names.index(name)]
-            lbl   = leg_labels[run_names.index(name)]
-            vals  = presence[name]
-            ax_pr_hist.hist(vals, bins=40, range=(0, 1), density=True,
-                            histtype='step', lw=1.8, color=color, label=lbl)
-            ax_pr_hist.hist(vals, bins=40, range=(0, 1), density=True,
-                            histtype='stepfilled', alpha=0.15, color=color)
-        ax_pr_hist.set_xlabel('Presence ratio', fontsize=8)
-        ax_pr_hist.set_ylabel('Density',        fontsize=8)
-        ax_pr_hist.set_title('Presence ratio distribution', fontsize=9)
-        ax_pr_hist.set_xlim(0, 1.05)
-        ax_pr_hist.axvline(1.0, color='k', lw=0.8, ls='--', alpha=0.5)
-        ax_pr_hist.spines['top'].set_visible(False)
-        ax_pr_hist.spines['right'].set_visible(False)
-        leg = ax_pr_hist.legend(fontsize=8, loc='upper left')
+        viol_data = [np.asarray(data_dict[n], dtype=float) for n in active]
+        viol_cols = [colors[run_names.index(n)] for n in active]
+        viol_lbls = [leg_labels[run_names.index(n)] for n in active]
+        positions = np.arange(1, len(active) + 1)
+
+        # Histogram
+        for name, color, lbl in zip(active, viol_cols, viol_lbls):
+            vals = np.asarray(data_dict[name], dtype=float)
+            ax_hist.hist(vals, bins=40, range=(0, 1), density=True,
+                         histtype='step', lw=1.8, color=color, label=lbl)
+            ax_hist.hist(vals, bins=40, range=(0, 1), density=True,
+                         histtype='stepfilled', alpha=0.15, color=color)
+        ax_hist.set_xlabel(xlabel, fontsize=8)
+        ax_hist.set_ylabel('Density', fontsize=8)
+        ax_hist.set_title(f'{title_prefix} distribution', fontsize=9)
+        ax_hist.set_xlim(0, 1.05)
+        ax_hist.axvline(1.0, color='k', lw=0.8, ls='--', alpha=0.5)
+        ax_hist.spines['top'].set_visible(False)
+        ax_hist.spines['right'].set_visible(False)
+        leg = ax_hist.legend(fontsize=8, loc='upper left')
         leg.get_frame().set_visible(False)
 
-        # --- Violin + embedded box + strip --------------------------------
-        viol_data  = [presence[n] for n in valid_runs]
-        viol_lbls  = [leg_labels[run_names.index(n)] for n in valid_runs]
-        viol_cols  = [colors[run_names.index(n)]     for n in valid_runs]
-        positions  = np.arange(1, len(valid_runs) + 1)
-
-        parts = ax_pr_viol.violinplot(
+        # Violin + box + strip
+        parts = ax_viol.violinplot(
             viol_data, positions=positions,
             showmedians=False, showextrema=False, widths=0.6,
         )
         for body, color in zip(parts['bodies'], viol_cols):
-            body.set_facecolor(color)
-            body.set_alpha(0.35)
-            body.set_edgecolor(color)
-            body.set_linewidth(1.2)
+            body.set_facecolor(color); body.set_alpha(0.35)
+            body.set_edgecolor(color); body.set_linewidth(1.2)
 
-        # Narrow box overlay
+        rng = np.random.default_rng(0)
         for pos, vals, color in zip(positions, viol_data, viol_cols):
             q25, med, q75 = np.percentile(vals, [25, 50, 75])
             iqr = q75 - q25
             lo  = max(vals.min(), q25 - 1.5 * iqr)
             hi  = min(vals.max(), q75 + 1.5 * iqr)
-            ax_pr_viol.plot([pos, pos], [lo, hi],   color=color, lw=1.2, zorder=3)
-            ax_pr_viol.plot([pos, pos], [q25, q75], color=color, lw=5,   zorder=4,
-                            solid_capstyle='butt', alpha=0.7)
-            ax_pr_viol.scatter(pos, med, color='white', s=30, zorder=5,
-                               edgecolors=color, linewidths=1.2)
-
-        # Jittered strip
-        rng = np.random.default_rng(0)
-        for pos, vals, color in zip(positions, viol_data, viol_cols):
+            ax_viol.plot([pos, pos], [lo, hi],   color=color, lw=1.2, zorder=3)
+            ax_viol.plot([pos, pos], [q25, q75], color=color, lw=5,
+                         solid_capstyle='butt', alpha=0.7, zorder=4)
+            ax_viol.scatter(pos, med, color='white', s=30, zorder=5,
+                            edgecolors=color, linewidths=1.2)
             jitter = rng.uniform(-0.08, 0.08, size=len(vals))
-            ax_pr_viol.scatter(pos + jitter, vals, s=3, alpha=0.25,
-                               color=color, linewidths=0, zorder=2)
+            ax_viol.scatter(pos + jitter, vals, s=3, alpha=0.25,
+                            color=color, linewidths=0, zorder=2)
 
-        # Significance bracket between the two runs (if exactly 2)
-        if len(valid_runs) == 2:
-            stat, p_mw = mannwhitneyu(viol_data[0], viol_data[1], alternative='two-sided')
-            p_str = (f'p = {p_mw:.2e}' if p_mw < 0.001 else f'p = {p_mw:.3f}')
-            y_br  = 1.07
-            ax_pr_viol.plot([1, 1, 2, 2], [y_br - 0.02, y_br, y_br, y_br - 0.02],
-                            color='k', lw=0.9)
-            ax_pr_viol.text(1.5, y_br + 0.01, f'MW  {p_str}',
-                            ha='center', va='bottom', fontsize=7)
+        if len(active) == 2:
+            _, p_mw = mannwhitneyu(viol_data[0], viol_data[1], alternative='two-sided')
+            p_str   = f'p={p_mw:.2e}' if p_mw < 0.001 else f'p={p_mw:.3f}'
+            y_br    = 1.07
+            ax_viol.plot([1, 1, 2, 2], [y_br - 0.02, y_br, y_br, y_br - 0.02],
+                         color='k', lw=0.9)
+            ax_viol.text(1.5, y_br + 0.01, f'MW  {p_str}',
+                         ha='center', va='bottom', fontsize=7)
 
-        ax_pr_viol.set_xticks(positions)
-        ax_pr_viol.set_xticklabels(viol_lbls, fontsize=9)
-        ax_pr_viol.set_ylabel('Presence ratio', fontsize=8)
-        ax_pr_viol.set_title('Presence ratio by run', fontsize=9)
-        ax_pr_viol.set_ylim(-0.05, 1.18)
-        ax_pr_viol.set_xlim(0.4, len(valid_runs) + 0.6)
-        ax_pr_viol.spines['top'].set_visible(False)
-        ax_pr_viol.spines['right'].set_visible(False)
-
+        ax_viol.set_xticks(positions)
+        ax_viol.set_xticklabels(viol_lbls, fontsize=8)
+        ax_viol.set_ylabel(xlabel, fontsize=8)
+        ax_viol.set_title(f'{title_prefix} by run', fontsize=9)
+        ax_viol.set_ylim(-0.05, 1.18)
+        ax_viol.set_xlim(0.4, len(active) + 0.6)
+        ax_viol.spines['top'].set_visible(False)
+        ax_viol.spines['right'].set_visible(False)
 
 
-        # --- Yield curve --------------------------------------------------
-        HIGH_PR = 0.8          # threshold used for the unit-count panel
-        ax_yield = _sq(fig.add_subplot(gs[4, :2]))
+        # Yield curve
         thresholds = np.linspace(0, 1, 200)
-        for name in valid_runs:
-            color = colors[run_names.index(name)]
-            lbl   = leg_labels[run_names.index(name)]
-            vals  = presence[name]
-            counts = np.array([(vals > thr).sum() / len(vals) for thr in thresholds])
-            ax_yield.plot(thresholds, counts, color=color, lw=2, label=lbl)
-        ax_yield.axvline(HIGH_PR, color='k', lw=0.8, ls='--', alpha=0.5,
-                         label=f'PR > {HIGH_PR}')
-        ax_yield.set_xlabel('Presence ratio threshold', fontsize=8)
-        ax_yield.set_ylabel('fraction units above threshold', fontsize=8)
+        for name, color, lbl in zip(active, viol_cols, viol_lbls):
+            vals  = np.asarray(data_dict[name], dtype=float)
+            fracs = np.array([(vals > thr).sum() / len(vals) for thr in thresholds])
+            ax_yield.plot(thresholds, fracs, color=color, lw=2, label=lbl)
+        ax_yield.axvline(threshold, color='k', lw=0.8, ls='--', alpha=0.5,
+                         label=f'> {threshold}')
+        ax_yield.set_xlabel(f'{xlabel} threshold', fontsize=8)
+        ax_yield.set_ylabel('Fraction of units', fontsize=8)
         ax_yield.set_title('Yield curve', fontsize=9)
-        ax_yield.set_xlim(0, 1)
-        ax_yield.set_ylim(bottom=0)
+        ax_yield.set_xlim(0, 1); ax_yield.set_ylim(0, 1.05)
         ax_yield.spines['top'].set_visible(False)
         ax_yield.spines['right'].set_visible(False)
-        leg = ax_yield.legend(fontsize=8); leg.get_frame().set_visible(False)
+        leg = ax_yield.legend(fontsize=7); leg.get_frame().set_visible(False)
 
-        # --- Unit count vs quality ----------------------------------------
-        ax_cnt = _sq(fig.add_subplot(gs[4, 2:]))
-        categories   = ['All units', f'PR > {HIGH_PR}']
-        n_categories = len(categories)
-        x    = np.arange(n_categories)
-        w    = 0.7 / len(valid_runs)
-        for i, name in enumerate(valid_runs):
-            color  = colors[run_names.index(name)]
-            lbl    = leg_labels[run_names.index(name)]
-            vals   = presence[name]
-            counts = [len(vals), int((vals > HIGH_PR).sum())]
+        # Bar: total vs high-quality units
+        categories = ['All units', f'> {threshold}']
+        x = np.arange(len(categories))
+        w = 0.7 / len(active)
+        for i, (name, color, lbl) in enumerate(zip(active, viol_cols, viol_lbls)):
+            vals   = np.asarray(data_dict[name], dtype=float)
+            counts = [len(vals), int((vals > threshold).sum())]
             bars   = ax_cnt.bar(x + i * w, counts, width=w * 0.9,
                                 color=color, alpha=0.85, label=lbl)
             for bar, count in zip(bars, counts):
                 ax_cnt.text(bar.get_x() + bar.get_width() / 2,
-                            bar.get_height() + ax_cnt.get_ylim()[1] * 0.01,
-                            str(count), ha='center', va='bottom', fontsize=7.5)
-        ax_cnt.set_xticks(x + w * (len(valid_runs) - 1) / 2)
+                            bar.get_height() * 1.02,
+                            str(count), ha='center', va='bottom', fontsize=7)
+        ax_cnt.set_xticks(x + w * (len(active) - 1) / 2)
         ax_cnt.set_xticklabels(categories, fontsize=8)
         ax_cnt.set_ylabel('# units', fontsize=8)
-        ax_cnt.set_title('Total vs. high-presence units', fontsize=9)
+        ax_cnt.set_title(f'Total vs. high-{title_prefix.lower()} units', fontsize=9)
         ax_cnt.spines['top'].set_visible(False)
         ax_cnt.spines['right'].set_visible(False)
-        leg = ax_cnt.legend(fontsize=8); leg.get_frame().set_visible(False)
-        # Re-annotate after ylim is known
+        leg = ax_cnt.legend(fontsize=7); leg.get_frame().set_visible(False)
         ax_cnt.relim(); ax_cnt.autoscale_view()
+
+    # --- Row 3: presence ratio -------------------------------------------
+    valid_runs = [n for n in run_names if presence.get(n) is not None]
+    _draw_distribution_row(
+        3,
+        {n: presence[n] for n in valid_runs},
+        xlabel='Presence ratio', threshold=0.8, title_prefix='Presence ratio',
+    )
+
+    # --- Row 4: coverage ratio -------------------------------------------
+    # coverage_ratio is in the results DataFrame, computed for all units
+    # that passed min_spikes; use GOOD+MUA for the distribution
+    cov_data = {
+        n: results[n].loc[results[n]['label'].isin(KEEP_LABELS),
+                          'coverage_ratio'].dropna().values
+        for n in run_names
+    }
+    _draw_distribution_row(
+        4,
+        cov_data,
+        xlabel='Coverage ratio', threshold=0.8, title_prefix='Coverage ratio',
+    )
+
+    # --- Row 5: coverage ratio vs presence ratio scatter -----------------
+    LABEL_COLORS = {'GOOD': 'seagreen', 'MUA': 'darkorange'}
+    for col_idx, run_name in enumerate(valid_runs):
+        ax_sc = _sq(fig.add_subplot(gs[5, col_idx * 2: col_idx * 2 + 2]))
+        pr    = presence[run_name]
+        df_r  = results[run_name].copy()
+        df_r['presence_ratio'] = df_r['unit_id'].map(pr)
+        df_r  = df_r.dropna(subset=['coverage_ratio', 'presence_ratio'])
+
+        bg = df_r[~df_r['label'].isin(KEEP_LABELS)]
+        if len(bg):
+            ax_sc.scatter(bg['coverage_ratio'], bg['presence_ratio'],
+                          s=4, alpha=0.15, color='grey', linewidths=0, zorder=1)
+        for label, grp in df_r[df_r['label'].isin(KEEP_LABELS)].groupby('label'):
+            ax_sc.scatter(grp['coverage_ratio'], grp['presence_ratio'],
+                          s=8, alpha=0.5, color=LABEL_COLORS[label],
+                          label=label, linewidths=0, zorder=2)
+
+        ax_sc.axvline(0.8, color='k', lw=0.6, ls='--', alpha=0.4)
+        ax_sc.axhline(0.8, color='k', lw=0.6, ls='--', alpha=0.4)
+        for (x, y, txt) in [(0.08, 0.08, 'over-split?'),
+                            (0.08, 0.92, 'dense\nbut short'),
+                            (0.85, 0.08, 'sparse'),
+                            (0.85, 0.92, 'stable')]:
+            ax_sc.text(x, y, txt, transform=ax_sc.transAxes,
+                       fontsize=6, color='#666666',
+                       va='bottom' if y > 0.5 else 'top')
+
+        ax_sc.set_xlim(-0.02, 1.02); ax_sc.set_ylim(-0.02, 1.08)
+        ax_sc.set_xlabel('Coverage ratio  (last−first spike / recording)', fontsize=8)
+        ax_sc.set_ylabel('Presence ratio', fontsize=8)
+        ax_sc.set_title(
+            f'Over-split diagnostic  –  {leg_labels[run_names.index(run_name)]}',
+            fontsize=9)
+        ax_sc.spines['top'].set_visible(False)
+        ax_sc.spines['right'].set_visible(False)
+        leg = ax_sc.legend(fontsize=7, markerscale=1.5)
+        leg.get_frame().set_visible(False)
 
     fig.tight_layout()
 
@@ -697,4 +762,5 @@ if __name__ == "__main__":
             frac = (sub[col_p] > p['alpha']).mean() if len(sub) else float('nan')
             print(f"    {tag}: {frac:.1%} non-significant (p > {p['alpha']})")
 
-    plot_results(results, run_data, run_motions, presence, alpha=p['alpha'])
+    plot_results(results, run_data, run_motions, presence, alpha=p['alpha'],
+                 session_info=(p['mouse'], p['session'], p['probe']))

@@ -16,7 +16,7 @@ import numpy as np
 from loguru import logger
 
 from ephys_preprocessing.utils import readSGLX
-from ephys_preprocessing.utils.ephys_utils import flatten_list
+from ephys_preprocessing.utils.ephys_utils import flatten_list, check_if_valid_recording, get_exp_datetime
 
 
 def main(input_dir, config):
@@ -29,7 +29,7 @@ def main(input_dir, config):
     """
 
     catgt_epoch_name = pathlib.Path(input_dir).name
-
+    date = get_exp_datetime(input_dir)
     # Create output folder with aligned event times
     path_dest = os.path.join(input_dir, 'sync_event_times')
     pathlib.Path(path_dest).mkdir(parents=True, exist_ok=True)
@@ -45,7 +45,7 @@ def main(input_dir, config):
 
     # Use specified syncperiod if available, otherwise use default
     if sglx_meta_dict['syncSourcePeriod'] is None:
-        syncperiod = float(config['syncperiod'])
+        syncperiod = float(config['tprime']['syncperiod'])
     else:
         syncperiod = float(sglx_meta_dict['syncSourcePeriod'])
 
@@ -55,6 +55,10 @@ def main(input_dir, config):
 
     valid_probes = []
     for probe_id in range(n_probes):
+
+        if not check_if_valid_recording(config, mouse_id, probe_id, date):
+            continue
+
         probe_folder = '{}_imec{}'.format(epoch_name, probe_id)
 
         meta_fname = f'{epoch_name}_tcat_corrected.imec{probe_id}.ap.meta'
@@ -65,9 +69,19 @@ def main(input_dir, config):
             meta_fname = f'{epoch_name}_tcat.imec{probe_id}.ap.meta'
             path_to_meta = os.path.join(input_dir, probe_folder, meta_fname)
 
-        # Read sampling rate
-        ap_meta_dict = readSGLX.readMeta(pathlib.Path(pathlib.Path(path_to_meta)))
-        imSampRate = float(ap_meta_dict['imSampRate'])  # probe-specific
+        # Read sampling rate #todo:clean up
+        try:
+            meta_full_path = pathlib.Path(path_to_meta)
+            ap_meta_dict = readSGLX.readMeta(meta_full_path)
+            imSampRate = float(ap_meta_dict['imSampRate'])  # probe-specific
+
+        except KeyError as err:
+            meta_full_path = pathlib.Path(str(path_to_meta).replace('catgt_', ''))
+            meta_full_path = pathlib.Path(str(meta_full_path).replace('_tcat', '_t0'))
+            ap_meta_dict = readSGLX.readMeta(meta_full_path)
+            imSampRate = float(ap_meta_dict['imSampRate'])  # probe-specific
+
+            logger.warning('No imSampRate found in meta file: {}. Using other file: {}'.format(path_to_meta, meta_full_path))
 
         kilosort_folders = (pathlib.Path(input_dir) / probe_folder).glob('kilosort*')
 
@@ -95,10 +109,10 @@ def main(input_dir, config):
 
     ## Set path to reference alignment probe
     # First check default reference probe is included in valid probes
-    if config['default_tostream_probe'] not in valid_probes:
-        default_tostream_probe = config['default_tostream_probe'] + 1  # else use next one
+    if config['tprime']['default_tostream_probe'] not in valid_probes:
+        default_tostream_probe = config['tprime']['default_tostream_probe'] + 1  # else use next one
     else:
-        default_tostream_probe = config['default_tostream_probe']
+        default_tostream_probe = config['tprime']['default_tostream_probe']
 
     path_ref_probe = os.path.join(input_dir, '{}_imec{}'.format(epoch_name, default_tostream_probe))
     ref_probe_edges_file = '{}_tcat_corrected.imec{}.ap.xd_{}_6_500.txt'.format(epoch_name,
@@ -118,7 +132,7 @@ def main(input_dir, config):
         Tprime_fullpath = 'Tprime'
         shell = True
     elif sys.platform.startswith('linux'):
-        Tprime_fullpath = config['tprime_path']
+        Tprime_fullpath = config['tprime']['tprime_path']
         Tprime_fullpath = Tprime_fullpath.replace('\\', '/') + "/runit.sh"
         shell = False
     else:
@@ -230,10 +244,10 @@ def main(input_dir, config):
     logger.info('TPrime command line will run: {}'.format(list(flatten_list(command))))
 
     logger.info('Running TPrime to align task events and spike times.')
-    subprocess.run(list(flatten_list(command)), shell=shell, cwd=config['tprime_path'])
+    subprocess.run(list(flatten_list(command)), shell=shell, cwd=config['tprime']['tprime_path'])
 
     # logger.info('Opening TPrime log file at: {}'.format(os.path.join(config['tprime_path'], 'Tprime.log')))
-    # webbrowser.open(os.path.join(config['tprime_path'], 'Tprime.log'))
+    # webbrowser.open(os.path.join(config['tprime']['tprime_path'], 'Tprime.log'))
 
     return
 

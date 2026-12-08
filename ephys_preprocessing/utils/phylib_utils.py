@@ -55,7 +55,7 @@ class ExtendedTemplateModel(TemplateModel):
         nan_row_indices = df_to_drop.index[df_to_drop.isnull().all(1)].tolist()
         df = df.drop(nan_row_indices)
 
-        df['cluster_id'] = df.index
+        df['cluster_id'] = df.index.astype(int)
         
         # Calculate all metrics
         df['amp'] = df['cluster_id'].apply(self.get_template_amplitude)

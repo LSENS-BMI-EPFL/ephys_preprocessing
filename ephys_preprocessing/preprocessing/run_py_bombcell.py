@@ -1,4 +1,5 @@
 import os
+import re
 import pathlib
 from loguru import logger
 import bombcell as bc
@@ -8,12 +9,29 @@ import ephys_preprocessing
 from ephys_preprocessing.utils.readSGLX import readMeta
 from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, extract_ks_version, get_exp_datetime
 from ephys_preprocessing.utils.phylib_utils import load_phy_model
+
 def main(input_dir, config):
 
-    input_dir = os.path.join(input_dir, [f for f in os.listdir(input_dir) if 'catgt' in f][0])
-    date = get_exp_datetime(input_dir)
     catgt_epoch_name = os.path.basename(input_dir)
     epoch_name = catgt_epoch_name.lstrip('catgt_')
+    mouse_id = epoch_name.split('_')[0]
+    date = get_exp_datetime(input_dir)
+
+    ## Get epoch number and run name
+    #epoch_names = [
+    #    e for e in os.listdir(input_dir)
+    #    if not (
+    #            e.startswith(".")
+    #            or e.endswith("log")
+    #    )
+    #    and 'catgt_' in e
+    #]
+    #epoch_names = [e for e in os.listdir(input_dir)]
+#
+    #if not epoch_names:
+    #    raise FileNotFoundError(f"No epoch directory found in {input_dir}")
+#
+    #epoch_name = epoch_names[0]
 
     probe_folders = [f for f in os.listdir(input_dir) if 'imec' in f]
     probe_ids = [f[-1] for f in probe_folders]
@@ -21,10 +39,19 @@ def main(input_dir, config):
     # Perform computations for each probe separately
     for probe_id in sorted(probe_ids):
 
+        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
+            pass
+        else:
+            continue
+
         # Check if probe recording is valid
-        mouse_id = epoch_name.split('_')[0]
+        mouse_id = next(
+            p for p in epoch_name.split("_")
+            if re.fullmatch(r"[A-Za-z]{2}\d{3}", p)
+        )
         if not check_if_valid_recording(config, mouse_id, probe_id, date):
             continue
+
 
         probe_folder = '{}_imec{}'.format(epoch_name, probe_id)
         probe_path = os.path.join(input_dir, probe_folder)
@@ -58,6 +85,14 @@ def main(input_dir, config):
                 path_to_apbin = os.path.join(input_dir, probe_folder, apbin_fname)
                 path_to_meta = os.path.join(input_dir, probe_folder, meta_fname)
 
+                if not (os.path.exists(path_to_apbin) and os.path.exists(path_to_meta)):
+                    input_dir = pathlib.Path(str(input_dir).replace('catgt_',''))
+                    input_dir = pathlib.Path(str(input_dir).replace('tcat','t0'))
+                    apbin_fname = apbin_fname.replace('tcat','t0')
+                    meta_fname = meta_fname.replace('tcat','t0')
+                    path_to_apbin = os.path.join(input_dir, probe_folder, apbin_fname)
+                    path_to_meta = os.path.join(input_dir, probe_folder, meta_fname)
+
                 # If paths still don't exist, log error and skip
                 if not os.path.exists(path_to_apbin) or not os.path.exists(path_to_meta):
                     logger.error(f"Raw data files not found for probe {probe_id} at {path_to_apbin} and {path_to_meta}. Skipping bombcell {ks_name}")
@@ -70,13 +105,15 @@ def main(input_dir, config):
                                               meta_file=path_to_meta,
                                               kilosort_version=kilosort_version,
                                               gain_to_uV=500) #hard-coded because imChan0apGain is missing in older recordings -> errors from bombcell
-            probe_type_for_bc = ephys_preprocessing.utils.readSGLX.get_neuropixel_version_from_meta(readMeta(path_to_meta))
+
+            meta_dict = readMeta(pathlib.Path(path_to_apbin))
+            probe_type_for_bc = ephys_preprocessing.utils.readSGLX.get_neuropixel_version_from_meta(meta_dict)
             assert probe_type_for_bc in [1,2], "probe type is not 1 or 2 for bombcell"
-            param.update({'savePlots':True, 'plotDetails':True, #TODO: remove for global
+            param.update({'savePlots':True, 'plotDetails':False, #TODO: remove for global
                           'computeDrift':True, 'minPresenceRatio':0.0,
                           'computeDistanceMetrics':True,
                           'nRawSpikesToExtract':1000, 'saveMultipleRaw':True,
-                          'computeTimeChunks':True,
+                          'computeTimeChunks':False,
                           'probeType':probe_type_for_bc}) #todo:check probe type
             logger.info('Running bombcell for IMEC probe {}.'.format(probe_id))
             # Compute quality metrics
@@ -95,6 +132,7 @@ def main(input_dir, config):
 
             except Exception as e:
                 logger.error(f'Bombcell failed :{e}')
+                logger.exception("Bombcell failed")
 
             # cluster_info table creation for Phy
             logger.info('Creating cluster_info table for IMEC probe {}.'.format(probe_id))

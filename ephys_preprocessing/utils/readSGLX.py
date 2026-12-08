@@ -56,7 +56,7 @@ def readMeta(binFullPath):
                     currKey = csList[0]
                 metaDict.update({currKey: csList[1]})
     else:
-        print("no meta file")
+        print("no meta file at ", metaPath)
     return (metaDict)
 
 
@@ -335,6 +335,8 @@ def get_neuropixel_version_from_meta(meta):
     if "typeEnabled" in meta.keys():
         return 1
     prb_type = meta.get("imDatPrb_type")
+    prb_type = int(prb_type)
+    
     # Neuropixel 1.0 either 3B1 or 3B2 (ask Olivier about 3B1)
     if prb_type == 0:
         if "imDatPrb_port" in meta.keys() and "imDatPrb_slot" in meta.keys():

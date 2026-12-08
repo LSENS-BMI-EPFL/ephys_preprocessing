@@ -15,6 +15,7 @@ import pandas as pd
 from loguru import logger
 from ephys_preprocessing.utils.waveform_metrics_utils import calculate_waveform_metrics_from_avg
 from ephys_preprocessing.utils.waveform_diagnostics import plot_cwave_outputs
+from ephys_preprocessing.utils.ephys_utils import get_exp_datetime
 
 def main(input_dir):
     """
@@ -28,12 +29,18 @@ def main(input_dir):
     catgt_epoch_name = os.path.basename(input_dir)
     epoch_name = catgt_epoch_name.lstrip('catgt_')
     mouse_id = epoch_name.split('_')[0]
+    date = get_exp_datetime(input_dir)
 
     probe_folders = [f for f in os.listdir(input_dir) if 'imec' in f]
     probe_ids = [f[-1] for f in probe_folders]
 
     # Perform computations for each probe separately
     for probe_id in sorted(probe_ids):
+
+        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
+            pass
+        else:
+            continue
 
         probe_folder = '{}_imec{}'.format(epoch_name, probe_id)
         kilosort_folders = (pathlib.Path(input_dir) / probe_folder).glob('kilosort*')

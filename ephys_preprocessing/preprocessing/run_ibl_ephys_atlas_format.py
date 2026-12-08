@@ -71,6 +71,11 @@ def main(input_dir, config):
     # Perform computations for each probe separately
     for probe_id in sorted(probe_ids):
 
+        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
+            pass
+        else:
+            continue
+
         if not check_if_valid_recording(config, mouse_id, probe_id, date):
             continue
 
@@ -96,8 +101,9 @@ def main(input_dir, config):
         ks_path = ks_folder / 'sorter_output'
         out_path = ks_folder / 'ibl_format'
 
+
         logger.info(f'Ephys path: {ephys_path}')
-        logger.info(f'Output path: {output_path}')
+        logger.info(f'Output path: {out_path}')
 
         xyz_picks_path = out_path / 'xyz_picks.json'
         overwrite = config['ibl_conversion']['overwrite']
@@ -113,7 +119,7 @@ def main(input_dir, config):
         #     shutil.rmtree(out_path)
 
         if not out_path.exists():
-            extract_data(ks_path, ephys_path, out_path)
+             extract_data(ks_path, ephys_path, out_path)
 
         # Format anatomical data from Brainreg track tracing
         # --------------------------------------------------
@@ -133,6 +139,7 @@ def main(input_dir, config):
                 brainreg_path = Path(anat_data_folder, f'imec{probe_id}.npy')
             else:
                 brainreg_path = Path(anat_data_folder, session_date, f'imec{probe_id}.npy')
+            brainreg_path = Path(anat_data_folder, f'imec{probe_id}.npy')
 
         # Flexible path for combining dataset with single and multi-day recordings, assumes no imec*.npy files in anat_data_folder if multi day
         else:
@@ -167,6 +174,9 @@ if __name__ == '__main__':
     # input_dir = Path('/mnt/lsens-data/JL006/Recording/JL006_20250601_104051/Ephys/JL006_20250601_g0')
     input_dir = Path('/mnt/lsens-analysis/Jules_Lebert/data_spikesorted/JL014/JL014_20251207_140401/Ephys/catgt_JL014_20251207_g0/')
     config_file = Path('/home/lebert/code/ephys_preprocessing/config/preprocess_config_si.yaml')
+
+    input_dir = Path(r'M:\analysis\Myriam_Hamon\data\MH019\MH019_20250306_121844\Ephys\catgt_MH019_g0/')
+    config_file = Path(r'C:\Users\bisi\Github\ephys_preprocessing\config\preprocess_config_si_hpc_array_axel_full.yaml')
     with open(config_file, 'r') as f:
         config = yaml.load(f, Loader=yaml.FullLoader)
     main(input_dir, config)

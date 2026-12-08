@@ -1,5 +1,6 @@
 import os
 import shutil
+import re
 from pathlib import Path
 from loguru import logger
 import numpy as np
@@ -21,6 +22,22 @@ def main(input_dir, config):
     input_dir = Path(input_dir)
     date = get_exp_datetime(input_dir)
     epoch_name = list(input_dir.glob('catgt*'))[0].name
+
+    # Get epoch number and run name
+    epoch_names = [
+        e for e in os.listdir(input_dir)
+        if not (
+                e.startswith(".")
+                or e.endswith("log")
+        )
+        and 'catgt_' in e
+    ]
+
+    if not epoch_names:
+        raise FileNotFoundError(f"No epoch directory found in {input_dir}")
+
+    epoch_name = epoch_names[0]
+
     probe_folders = (input_dir / epoch_name).glob("*imec*")
     probe_folders = [str(p) for p in probe_folders]
     logger.info('Data to spike-sort: {}'.format(probe_folders))
@@ -32,12 +49,24 @@ def main(input_dir, config):
         si.Kilosort2Sorter.set_kilosort2_path(sorter_configs['kilosort2']['sorter_path'])
 
     for probe_id in range(n_probes):
-        # Check if probe recording is valid
-        mouse_id = epoch_name.split('_')[1]
-        if not check_if_valid_recording(config, mouse_id, probe_id, date):
+
+        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
+            pass
+        else:
             continue
 
+        # Check if probe recording is valid
+        mouse_id = next(
+            p for p in epoch_name.split("_")
+            if re.fullmatch(r"[A-Za-z]{2}\d{3}", p)
+        )
+        if not check_if_valid_recording(config, mouse_id, probe_id, date):
+            print(mouse_id, probe_id, date, 'skipped')
+            continue
+
+
         probe_folder = '{}_imec{}'.format(epoch_name.replace('catgt_', ''), probe_id)
+        #probe_folder = '{}_imec{}'.format(epoch_name, probe_id)
         probe_path = os.path.join(input_dir, epoch_name, probe_folder)
         preprocessed_path = Path(probe_path) / 'preprocess'
         overwrite_preprocessed = config['sorters']['overwrite_preprocessed']
@@ -45,6 +74,7 @@ def main(input_dir, config):
         if preprocessed_path.exists() and any(preprocessed_path.iterdir()) and not overwrite_preprocessed:
             recording = si.load_extractor(preprocessed_path) #TODO: this throws an error
         else:
+
             # Get recording
             recording = se.read_spikeglx(probe_path, stream_id=f'imec{probe_id}.ap')
 

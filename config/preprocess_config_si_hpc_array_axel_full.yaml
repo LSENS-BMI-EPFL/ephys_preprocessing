@@ -91,6 +91,6 @@ depth_estimation:
      do: false # Requires LFP data
 
 ibl_conversion:
-     do: false #Requires having IBL libraries
+     do: true #Requires having IBL libraries
      overwrite: true
 

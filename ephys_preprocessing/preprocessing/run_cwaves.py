@@ -15,6 +15,7 @@ import webbrowser
 import pandas as pd
 import numpy as np
 from loguru import logger
+from ephys_preprocessing.utils.ephys_utils import get_exp_datetime
 
 
 def main(input_dir, config):
@@ -30,12 +31,18 @@ def main(input_dir, config):
     catgt_epoch_name = os.path.basename(input_dir)
     epoch_name = catgt_epoch_name.lstrip('catgt_')
     mouse_id = epoch_name.split('_')[0]
+    date = get_exp_datetime(input_dir)
 
     probe_folders = [f for f in os.listdir(input_dir) if 'imec' in f]
     probe_ids = [f[-1] for f in probe_folders]
 
     # Run C_Waves for each probe
     for probe_id in sorted(probe_ids):
+
+        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
+            pass
+        else:
+            continue
 
         probe_folder = '{}_imec{}'.format(epoch_name, probe_id)
 
@@ -73,6 +80,7 @@ def main(input_dir, config):
                 logger.warning(f'Skipping probe. No spike sorting at {path_input_files} or cluster_info.tsv file missing.')
                 continue
 
+            clus_info["cluster_id"] = clus_info["cluster_id"].astype(int)
             clus_info.set_index(keys='cluster_id', drop=False, inplace=True)  # set index to cluster_id
             clus_table = clus_info.reindex(range(np.max(clus_info.cluster_id) + 1),
                                         fill_value=0,
@@ -127,7 +135,6 @@ def main(input_dir, config):
             subprocess.run(command, shell=shell, cwd=config['cwaves_path'])
 
             logger.info('Opening C_Waves log file at {}'.format(os.path.join(config['cwaves_path'], 'C_Waves.log')))
-            # webbrowser.open(os.path.join(config['cwaves_path'], 'C_Waves.log'))
 
             # Remove useless mean_waveform rows (necessary for C_Waves to run), then resave (to match index size)
             try:
