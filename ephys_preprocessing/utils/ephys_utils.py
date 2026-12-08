@@ -18,6 +18,28 @@ from collections.abc import Iterable
 from loguru import logger
 from datetime import datetime
 
+def get_selected_probes():
+    """
+    Probe ids selected for processing, from the EPHYS_PROBES environment variable (e.g. "0,2,3").
+    Set by the SLURM array script from the optional second column of the inputs file.
+    :return: set of int probe ids, or None if unset (= all probes)
+    """
+    value = os.environ.get('EPHYS_PROBES', '').strip()
+    if not value:
+        return None
+    return {int(p) for p in value.split(',') if p.strip()}
+
+
+def probe_selected(probe_id):
+    """
+    Check if a probe is selected for processing (see get_selected_probes).
+    :param probe_id: (int or str) probe id
+    :return: bool
+    """
+    selected = get_selected_probes()
+    return selected is None or int(probe_id) in selected
+
+
 def get_exp_datetime(input_dir):
     """
     Get experiment datetime from input directory.
@@ -46,7 +68,7 @@ def get_exp_datetime(input_dir):
         "%Y%m%d_%H%M%S"
     ).strftime("%d.%m.%Y")
     logger.debug(f"Session {session_name} - Experiment datetime: {formatted_date}")
-    return formatted_date # format: dd.mm.YY
+    return formatted_date
 
 
 

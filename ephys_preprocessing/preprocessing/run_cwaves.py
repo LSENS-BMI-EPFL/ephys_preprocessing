@@ -15,7 +15,7 @@ import webbrowser
 import pandas as pd
 import numpy as np
 from loguru import logger
-from ephys_preprocessing.utils.ephys_utils import get_exp_datetime
+from ephys_preprocessing.utils.ephys_utils import get_exp_datetime, probe_selected
 
 
 def main(input_dir, config):
@@ -39,9 +39,7 @@ def main(input_dir, config):
     # Run C_Waves for each probe
     for probe_id in sorted(probe_ids):
 
-        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
-            pass
-        else:
+        if not probe_selected(probe_id):
             continue
 
         probe_folder = '{}_imec{}'.format(epoch_name, probe_id)

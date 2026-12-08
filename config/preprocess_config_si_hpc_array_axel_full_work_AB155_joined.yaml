@@ -1,0 +1,98 @@
+# AB155 day-0 joined run (supercat g0+g1), 2026-11-04: copy of preprocess_config_si_hpc_array_axel_full_work.yaml with motion on
+---
+# HPC/Singularity configuration for ephys preprocessing pipeline (JOB ARRAY VERSION)
+# Optimized for SLURM job arrays on H100 nodes
+# Tool paths point to container locations (/opt/tools/*)
+# Data paths use scratch filesystem (/scratch/bisi/*)
+
+raw_data_path: '/work/lsens/bisi/data'
+output_path: '/work/lsens/bisi/data' #/data?
+mice_info_path: '/home/bisi/mice_info'
+
+band_extractor:
+     do: false
+
+catgt:
+     do: false
+     catgt_path: '/opt/tools/CatGT-linux'
+     overwrite: true
+
+overstrike:
+     do: false
+     overstrike_path: '/opt/tools/OverStrike-linux'
+
+artifact_correction:
+     do: true
+     window_ms: 3
+     ms_before: 1
+     ms_after: 1
+     mode: 'linear'
+
+motion:
+     do: true   # AB155 joined run (user 2026-11-04): motion estimation on, drift correction kept
+     preset: 'dredge'
+
+drift_correction:
+     do: true
+     preset: 'dredge'
+
+sorters:
+     do: true
+     overwrite_preprocessed: true # load extractor throws an error otherwise
+     sorter_list:
+          - kilosort4
+     job_kwargs:
+          n_jobs: 16                    # H100 array: 8 cores per job (32 cores / 4 GPUs)
+          chunk_duration: 3s
+          progress_bar: true
+     kilosort2:
+          sorter_path: '/opt/tools/Kilosort'
+          singularity_image: false # Not working properly, need to troubleshoot
+          nblocks: 5
+          sorter_params:
+               projection_threshold: [ 10, 4 ]
+               lam: 10
+               AUCsplit: 0.9
+               car: false
+               delete_recording_dat: true
+     kilosort4:
+          singularity_image: false # Not working properly, need to troubleshoot
+          sorter_params:
+               do_CAR: false
+               delete_recording_dat: false
+               save_preprocessed_copy: true
+               do_correction: true
+
+bombcell:
+     do: true
+     # Python-only bombcell (no MATLAB required in container)
+     bombcell_path: '/opt/tools/bombcell'
+     run_bombcell_path: '/opt/code/ephys_preprocessing/matlab'
+     npy_path: '/opt/tools/npy-matlab'
+     matlab_path: ''  # Not used for Python-only bombcell
+
+tprime:
+     do: true
+     tprime_path: '/opt/tools/TPrime-linux'
+     syncperiod: 1
+     default_tostream_probe: 0
+
+cwaves:
+     do: true
+     cwaves_path: '/opt/tools/C_Waves-linux'
+     samples_per_spike: 82
+     pre_samples: 30
+     num_spikes: 1000
+     snr_radius: 8
+
+mean_waveform_metrics:
+     do: true
+
+depth_estimation:
+     do: false # Requires LFP data
+
+ibl_conversion:
+     do: true #Requires having IBL libraries
+     overwrite: true
+
+

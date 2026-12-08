@@ -16,7 +16,7 @@ import json
 from loguru import logger
 from pathlib import Path
 
-from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, get_exp_datetime
+from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, get_exp_datetime, probe_selected
 sys.path.insert(0, "/home/bisi/code/iblapps") # for Kuma
 from atlaselectrophysiology.extract_files import extract_data
 from iblatlas.atlas import AllenAtlas
@@ -71,9 +71,7 @@ def main(input_dir, config):
     # Perform computations for each probe separately
     for probe_id in sorted(probe_ids):
 
-        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
-            pass
-        else:
+        if not probe_selected(probe_id):
             continue
 
         if not check_if_valid_recording(config, mouse_id, probe_id, date):

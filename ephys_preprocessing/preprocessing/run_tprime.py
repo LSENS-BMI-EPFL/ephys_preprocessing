@@ -16,7 +16,7 @@ import numpy as np
 from loguru import logger
 
 from ephys_preprocessing.utils import readSGLX
-from ephys_preprocessing.utils.ephys_utils import flatten_list, check_if_valid_recording, get_exp_datetime
+from ephys_preprocessing.utils.ephys_utils import flatten_list, check_if_valid_recording, get_exp_datetime, probe_selected, get_selected_probes
 
 
 def main(input_dir, config):
@@ -53,11 +53,17 @@ def main(input_dir, config):
     probe_folders = [f for f in os.listdir(input_dir) if 'imec' in f]
     n_probes = len(probe_folders)
 
-    valid_probes = []
+    valid_probes = []   # probes whose spike times are aligned in this run
+    sorted_probes = []  # all valid probes with spike times (any valid probe if a selection is set): reference probe candidates
     for probe_id in range(n_probes):
 
         if not check_if_valid_recording(config, mouse_id, probe_id, date):
             continue
+
+        # With a probe selection, other probes may still be sorting in parallel tasks: the reference probe is then
+        # chosen among valid probes (only its sync edge file is needed), not among probes with spike times
+        if get_selected_probes() is not None:
+            sorted_probes.append(probe_id)
 
         probe_folder = '{}_imec{}'.format(epoch_name, probe_id)
 
@@ -90,6 +96,11 @@ def main(input_dir, config):
 
         for kilosort_folder in kilosort_folders:
 
+            if get_selected_probes() is None and (kilosort_folder / 'sorter_output' / 'spike_times.npy').exists():
+                sorted_probes.append(probe_id)
+            if not probe_selected(probe_id):
+                continue
+
             try:
                 logger.info('Converting IMEC probe {} spike times to seconds for {}.'.format(probe_id, kilosort_folder.name))
 
@@ -108,8 +119,8 @@ def main(input_dir, config):
     nidq_stream_idx = 10  # arbitrary index number
 
     ## Set path to reference alignment probe
-    # First check default reference probe is included in valid probes
-    if config['tprime']['default_tostream_probe'] not in valid_probes:
+    # First check default reference probe is included in sorted probes (all probes, not only the selected ones)
+    if config['tprime']['default_tostream_probe'] not in sorted_probes:
         default_tostream_probe = config['tprime']['default_tostream_probe'] + 1  # else use next one
     else:
         default_tostream_probe = config['tprime']['default_tostream_probe']
@@ -239,7 +250,12 @@ def main(input_dir, config):
             )
         )
 
-    command.extend(event_commands)
+    # With a probe selection, keep existing task event files (only the selected probes are re-aligned)
+    event_files = [os.path.join(path_dest, f'{event_name}.txt') for event_name in setup_config['channels']]
+    if get_selected_probes() is not None and all(os.path.exists(f) for f in event_files):
+        logger.info(f'Probe selection {sorted(get_selected_probes())}: task event files exist in {path_dest}, not re-written.')
+    else:
+        command.extend(event_commands)
 
     logger.info('TPrime command line will run: {}'.format(list(flatten_list(command))))
 

@@ -112,7 +112,7 @@ def find_catgt_folder(ephys_path: Path) -> Path:
 # Main pipeline
 # ---------------------------------------------------------------------------
 
-@logger.catch
+@logger.catch(reraise=True)  # re-raise so a crash gives a non-zero exit status (SLURM FAILED)
 def main(input_dir: Path, config_path: Path):
     """
     Run the full pipeline for one session.
@@ -195,8 +195,7 @@ def main(input_dir: Path, config_path: Path):
 
     if config["sorters"]["do"]:
         logger.info("Starting sorter.")
-        run_sorter.main(catgt_dir, config)
-        #run_sorter.main(processed_dir, config)
+        run_sorter.main(processed_dir, config)
         logger.info(f"Finished sorter in {elapsed()}.")
 
     # If variable catgt does not exist

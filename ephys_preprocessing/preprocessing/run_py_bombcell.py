@@ -7,7 +7,7 @@ import yaml
 
 import ephys_preprocessing
 from ephys_preprocessing.utils.readSGLX import readMeta
-from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, extract_ks_version, get_exp_datetime
+from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, extract_ks_version, get_exp_datetime, probe_selected
 from ephys_preprocessing.utils.phylib_utils import load_phy_model
 
 def main(input_dir, config):
@@ -39,9 +39,7 @@ def main(input_dir, config):
     # Perform computations for each probe separately
     for probe_id in sorted(probe_ids):
 
-        if int(probe_id) == 4 or probe_id == '4' or probe_id == 4:
-            pass
-        else:
+        if not probe_selected(probe_id):
             continue
 
         # Check if probe recording is valid

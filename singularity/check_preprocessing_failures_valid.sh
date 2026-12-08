@@ -8,7 +8,7 @@
 # Session date is extracted as the 2nd underscore-field of the session name
 # (YYYYMMDD) and converted to DD.MM.YYYY for comparison.
 
-DATA_DIR="/scratch/bisi/data"
+DATA_DIR="/work/lsens/bisi/data"
 OUTPUT_FILE="/home/bisi/code/ephys_preprocessing/config/failed_sessions_axel.txt"
 INSERTION_XLSX="/home/bisi/mice_info/joint_probe_insertion_info.xlsx"
 SUFFIX="tcat_corrected"
@@ -19,7 +19,7 @@ echo "========================================"
 echo ""
 
 # -----------------------------------------------------------------------
-# Step 1 — Parse the insertion table with Python into a temp lookup file
+# Step 1 � Parse the insertion table with Python into a temp lookup file
 # Format: mouse_id|DD.MM.YYYY|probe_id   (one valid insertion per line)
 # -----------------------------------------------------------------------
 VALID_INSERTIONS=$(mktemp)
@@ -49,17 +49,27 @@ if valid_col is None:
 truthy = {"1", "true", "yes", "y"}
 df = df[df[valid_col].str.strip().str.lower().isin(truthy)]
 
+def normalize_date(val):
+    val = str(val).strip()
+    # Case 1: pandas stringified a real Timestamp -> "2022-09-24 00:00:00"
+    if "-" in val and ":" in val:
+        try:
+            dt = pd.to_datetime(val)
+            return dt.strftime("%d.%m.%Y")
+        except Exception:
+            pass
+    # Case 2: already text, possibly DD/MM/YYYY
+    return val.replace("/", ".")
+
 with open(out_path, "w") as fh:
     for _, row in df.iterrows():
         mouse    = str(row.get("mouse_name", "")).strip()
-        date_str = str(row.get("date", "")).strip()          # DD.MM.YYYY
+        date_str = str(row.get("date", "")).strip()         
+        date_str = normalize_date(date_str)
         probe    = str(int(str(row.get("probe_id", "")).strip()))  # bare int: 0, 1, 2
 
         if not mouse or not date_str or not probe:
             continue
-
-        # Normalise date: accept both DD.MM.YYYY and DD/MM/YYYY
-        date_str = date_str.replace("/", ".")
 
         fh.write(f"{mouse}|{date_str}|{probe}\n")
 
@@ -68,7 +78,7 @@ PYEOF
 
 python_exit=$?
 if [ "$python_exit" -ne 0 ]; then
-    echo "ERROR: failed to parse insertion table — aborting."
+    echo "ERROR: failed to parse insertion table � aborting."
     exit 1
 fi
 
@@ -76,18 +86,18 @@ echo "Valid insertions loaded: $(wc -l < "$VALID_INSERTIONS") entries"
 echo ""
 
 # -----------------------------------------------------------------------
-# Helper — look up whether a (mouse, session_date_YYYYMMDD, probe_dir_name)
+# Helper � look up whether a (mouse, session_date_YYYYMMDD, probe_dir_name)
 # combination is marked valid in the insertion table.
 #
-# probe_dir_name example: AB116_g0_imec0  → extract token containing "imec"
-# date example: 20240724 → convert to 24.07.2024
+# probe_dir_name example: AB116_g0_imec0  ? extract token containing "imec"
+# date example: 20240724 ? convert to 24.07.2024
 # -----------------------------------------------------------------------
 is_valid_insertion() {
     local mouse="$1"
     local date_ymd="$2"   # YYYYMMDD
     local probe_dir="$3"  # e.g. AB116_g0_imec0
 
-    # Convert date YYYYMMDD → DD.MM.YYYY
+    # Convert date YYYYMMDD ? DD.MM.YYYY
     local dd="${date_ymd:6:2}"
     local mm="${date_ymd:4:2}"
     local yyyy="${date_ymd:0:4}"
@@ -107,17 +117,17 @@ is_valid_insertion() {
 }
 
 # -----------------------------------------------------------------------
-# Check helpers — print on failure only; write short reason to _PROBE_FAIL_LOG
+# Check helpers � print on failure only; write short reason to _PROBE_FAIL_LOG
 # -----------------------------------------------------------------------
 check_dir_nonempty() {
     local label="$1" path="$2" indent="$3"
     if [ ! -d "$path" ]; then
-        echo "${indent}  ✗ MISSING dir  : $label"
+        echo "${indent}  ? MISSING dir  : $label"
         echo "MISSING dir: $label" >> "$_PROBE_FAIL_LOG"
         return 1
     fi
     if [ -z "$(find "$path" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ]; then
-        echo "${indent}  ✗ EMPTY dir    : $label"
+        echo "${indent}  ? EMPTY dir    : $label"
         echo "EMPTY dir: $label" >> "$_PROBE_FAIL_LOG"
         return 1
     fi
@@ -127,14 +137,14 @@ check_dir_nonempty() {
 check_file_exists() {
     local label="$1" dir="$2" pattern="$3" indent="$4"
     if [ ! -d "$dir" ]; then
-        echo "${indent}  ✗ MISSING dir  : $label (parent dir absent)"
+        echo "${indent}  ? MISSING dir  : $label (parent dir absent)"
         echo "MISSING dir: $label (parent absent)" >> "$_PROBE_FAIL_LOG"
         return 1
     fi
     local match
     match=$(find "$dir" -maxdepth 1 -name "$pattern" 2>/dev/null | head -1)
     if [ -z "$match" ]; then
-        echo "${indent}  ✗ MISSING file : $label"
+        echo "${indent}  ? MISSING file : $label"
         echo "MISSING file: $label" >> "$_PROBE_FAIL_LOG"
         return 1
     fi
@@ -144,14 +154,14 @@ check_file_exists() {
 check_glob_nonempty() {
     local label="$1" dir="$2" pattern="$3" indent="$4"
     if [ ! -d "$dir" ]; then
-        echo "${indent}  ✗ MISSING dir  : $label (parent dir absent)"
+        echo "${indent}  ? MISSING dir  : $label (parent dir absent)"
         echo "MISSING dir: $label (parent absent)" >> "$_PROBE_FAIL_LOG"
         return 1
     fi
     local match
     match=$(find "$dir" -maxdepth 1 -name "$pattern" 2>/dev/null | head -1)
     if [ -z "$match" ]; then
-        echo "${indent}  ✗ MISSING      : $label"
+        echo "${indent}  ? MISSING      : $label"
         echo "MISSING: $label" >> "$_PROBE_FAIL_LOG"
         return 1
     fi
@@ -225,7 +235,7 @@ for ephys_dir in "${all_sessions[@]}"; do
     mouse=$(echo "$rel_path" | cut -d'/' -f1)
     session=$(echo "$rel_path" | cut -d'/' -f2)
 
-    # Extract date from session name: e.g. AB116_20240724_102941 → 20240724
+    # Extract date from session name: e.g. AB116_20240724_102941 ? 20240724
     session_date=$(echo "$session" | cut -d'_' -f2)
 
     echo "========================================"
@@ -236,8 +246,8 @@ for ephys_dir in "${all_sessions[@]}"; do
     catgt_dirs=$(find "$ephys_dir" -maxdepth 1 -type d -name "catgt_*" 2>/dev/null | sort)
 
     if [ -z "$catgt_dirs" ]; then
-        echo "  ✗ MISSING: no catgt_* directory found under Ephys/"
-        echo "  ★ Session FAILED"
+        echo "  ? MISSING: no catgt_* directory found under Ephys/"
+        echo "  ? Session FAILED"
         echo ""
         failed_sessions+=("$ephys_dir")
         session_reasons+=("no catgt_* directory")
@@ -265,7 +275,7 @@ for ephys_dir in "${all_sessions[@]}"; do
 
             # --- Validity gate ---
             if ! is_valid_insertion "$mouse" "$session_date" "$probe_name"; then
-                echo "    → Skipped (not a valid insertion)"
+                echo "    ? Skipped (not a valid insertion)"
                 (( session_probes_skipped++ ))
                 continue
             fi
@@ -277,13 +287,13 @@ for ephys_dir in "${all_sessions[@]}"; do
             probe_failures=$?
 
             if [ "$probe_failures" -gt 0 ]; then
-                echo "    → $probe_failures check(s) FAILED"
+                echo "    ? $probe_failures check(s) FAILED"
                 (( session_probes_failed++ ))
                 (( session_total_failures += probe_failures ))
                 probe_reasons=$(paste -sd "; " "$_PROBE_FAIL_LOG")
                 session_reason_parts+=("${probe_name}: ${probe_reasons}")
             else
-                echo "    → All checks passed"
+                echo "    ? All checks passed"
             fi
         done <<< "$probe_dirs"
 
@@ -293,12 +303,12 @@ for ephys_dir in "${all_sessions[@]}"; do
     echo "  Session summary: $session_probes_checked probe(s) checked, $session_probes_failed failed, $session_probes_skipped skipped (invalid insertion)"
 
     if [ "$session_total_failures" -gt 0 ]; then
-        echo "  ★ Session FAILED ($session_total_failures total check failure(s))"
+        echo "  ? Session FAILED ($session_total_failures total check failure(s))"
         failed_sessions+=("$ephys_dir")
         joined=$(printf "%s | " "${session_reason_parts[@]}"); joined="${joined% | }"
         session_reasons+=("$joined")
     else
-        echo "  ★ Session OK"
+        echo "  ? Session OK"
     fi
     echo ""
 done
@@ -318,7 +328,7 @@ echo "Failed                 : $num_failed"
 echo ""
 
 if [ "$num_failed" -eq 0 ]; then
-    echo "All sessions passed — no preprocessing failures detected."
+    echo "All sessions passed � no preprocessing failures detected."
     exit 0
 fi
 
