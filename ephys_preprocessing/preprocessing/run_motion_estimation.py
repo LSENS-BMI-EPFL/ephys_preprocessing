@@ -2,7 +2,7 @@
 """
 @author: Axel Bisi
 @project: EphysUtils
-@file: run_kilosort.py
+@file: run_motion_estimation.py
 @time: 8/2/2023 5:31 PM
 """
 import os
@@ -15,6 +15,7 @@ import pathlib
 from loguru import logger
 
 from ephys_preprocessing.utils import motion_utils
+from ephys_preprocessing.config import rewrite_path
 from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, get_exp_datetime, probe_selected
 
 
@@ -53,8 +54,7 @@ def main(input_dir, config):
         probe_folder = '{}_imec{}'.format(epoch_name.replace('catgt_', ''), probe_id)
         probe_path = os.path.join(input_dir, epoch_name, probe_folder)
         probe_path = os.path.join(input_dir, probe_folder)
-        if mouse_id.startswith('MH'):
-            probe_path = probe_path.replace('Axel_Bisi', 'Myriam_Hamon')
+        probe_path = rewrite_path(probe_path, mouse_id, config.get('data_dir_rewrites'))
 
         #bin_file_name = [f for f in os.listdir(probe_path) if 'ap.bin' in f][0]
         #bin_path = pathlib.Path(os.path.join(probe_path, bin_file_name))
@@ -63,8 +63,7 @@ def main(input_dir, config):
         # Run motion estimation pipeline
         preset = config['motion']['preset']
         out_path = pathlib.Path(os.path.join(probe_path, preset))
-        if mouse_id.startswith('MH'):
-            out_path = str(out_path).replace('Myriam_Hamon', 'Axel_Bisi')
+        out_path = rewrite_path(out_path, mouse_id, config.get('motion_output_rewrites'))
 
         stream_name = f'imec{probe_id}.ap'
         logger.info(f"Running motion estimation pipeline ({preset}) on probe {probe_id} at {probe_path}")

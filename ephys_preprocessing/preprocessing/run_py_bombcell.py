@@ -142,8 +142,4 @@ def main(input_dir, config):
     return
 
 if __name__ == '__main__':
-    input_dir = '/home/lebert/lsens_srv/analysis/Jules_Lebert/data/JL007/JL007_20250603_150143/Ephys/'
-    config_file = '/home/lebert/code/spikesorting_pipeline/spikeinterface_preprocessing/ephys_preprocessing/scripts/preprocess_config_si.yaml'
-    with open(config_file, 'r') as f:
-        config = yaml.load(f, Loader=yaml.FullLoader)
-    main(input_dir, config)
+    raise SystemExit('Run through the pipeline: ephys-preprocess --session <Ephys folder> --config <yaml> --steps bombcell')

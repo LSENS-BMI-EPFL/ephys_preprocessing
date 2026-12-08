@@ -1,0 +1,6 @@
+# One row per SLURM array task: <session Ephys folder> [comma-separated probe ids]
+# Paths are absolute, or relative to raw_data_path (EPHYS_DATA_ROOT). Lines starting with # are skipped
+# (they still use an array index: submit with --array over the data rows only, or let hpc/submit.sh count them).
+AB131/AB131_20240905_120000/Ephys
+MH070/MH070_20260121_140848/Ephys 0,2
+MH070/MH070_20260121_140848/Ephys 1

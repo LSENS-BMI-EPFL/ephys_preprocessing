@@ -17,7 +17,9 @@ from loguru import logger
 from pathlib import Path
 
 from ephys_preprocessing.utils.ephys_utils import check_if_valid_recording, get_exp_datetime, probe_selected
-sys.path.insert(0, "/home/bisi/code/iblapps") # for Kuma
+# iblapps (atlaselectrophysiology) is not on PyPI: the container ships it in /opt/iblapps;
+# elsewhere set IBLAPPS_PATH to a clone of https://github.com/int-brain-lab/iblapps
+sys.path.insert(0, os.environ.get("IBLAPPS_PATH", "/opt/iblapps"))
 from atlaselectrophysiology.extract_files import extract_data
 from iblatlas.atlas import AllenAtlas
 
@@ -168,13 +170,11 @@ def main(input_dir, config):
     return
 
 if __name__ == '__main__':
+    import argparse
     import yaml
-    # input_dir = Path('/mnt/lsens-data/JL006/Recording/JL006_20250601_104051/Ephys/JL006_20250601_g0')
-    input_dir = Path('/mnt/lsens-analysis/Jules_Lebert/data_spikesorted/JL014/JL014_20251207_140401/Ephys/catgt_JL014_20251207_g0/')
-    config_file = Path('/home/lebert/code/ephys_preprocessing/config/preprocess_config_si.yaml')
-
-    input_dir = Path(r'M:\analysis\Myriam_Hamon\data\MH019\MH019_20250306_121844\Ephys\catgt_MH019_g0/')
-    config_file = Path(r'C:\Users\bisi\Github\ephys_preprocessing\config\preprocess_config_si_hpc_array_axel_full.yaml')
-    with open(config_file, 'r') as f:
-        config = yaml.load(f, Loader=yaml.FullLoader)
-    main(input_dir, config)
+    parser = argparse.ArgumentParser(description='Write IBL alignment-GUI files for one catgt_<run> folder.')
+    parser.add_argument('catgt_dir', type=Path)
+    parser.add_argument('config', type=Path)
+    a = parser.parse_args()
+    from ephys_preprocessing.config import load_config
+    main(a.catgt_dir, load_config(a.config))

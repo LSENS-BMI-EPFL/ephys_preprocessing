@@ -1,0 +1,152 @@
+# =============================================================================
+# ephys_preprocessing: default configuration (every step on)
+# =============================================================================
+# Paths come from environment variables that a site file defines, so the same config
+# runs on Kuma, Jed, haas or a workstation:
+#     source hpc/sites/kuma.env      # copy hpc/sites/kuma.env.example once and edit it
+# ${VAR:-fallback} uses the fallback when VAR is unset; ${VAR} without fallback must be set.
+#
+# For an experiment- or batch-specific variant, do not copy this file: write a small file
+#     base: default.yaml
+#     sorters: {kilosort4: {sorter_params: {Th_learned: 7}}}
+# that lists only what changes (see config/examples/).
+#
+# Tool paths (/opt/tools/...) are the locations inside the pipeline container.
+# =============================================================================
+
+raw_data_path: ${EPHYS_DATA_ROOT}          # sessions: <raw_data_path>/<mouse>/<session>/Ephys
+output_path: ${EPHYS_OUTPUT_ROOT}          # results: <output_path>/<mouse>/<session>/Ephys/catgt_<run>/...
+mice_info_path: ${EPHYS_MICE_INFO}         # folder with (joint_)probe_insertion_info.xlsx (probe validity, NP version)
+
+# Lab-specific path rewrites by mouse id (regex). Leave empty for a new dataset.
+# For the 2024-2026 SSL dataset on the NAS: MH* CatGT/sorting folders live under Myriam_Hamon/
+# while motion outputs go to Axel_Bisi/ (see config/examples/ssl_nas.yaml).
+data_dir_rewrites: []        # applied to the processed (CatGT/sorting) session folder
+motion_output_rewrites: []   # applied to the motion-estimation output folder
+
+# -----------------------------------------------------------------------------
+# 1. Band extraction (NP2 only: LFP band / per-shank split; NP1 probes are skipped)
+# -----------------------------------------------------------------------------
+band_extractor:
+  do: true
+
+# -----------------------------------------------------------------------------
+# 2. CatGT: concatenation, filtering, global CAR, event extraction from the NIDQ
+# -----------------------------------------------------------------------------
+catgt:
+  do: true
+  catgt_path: /opt/tools/CatGT-linux
+  overwrite: true
+  # Arguments after -dir/-run/-g (set by the pipeline) and before -dest (also set by the pipeline).
+  # Event extractors (-xa/-xia) follow the behaviour rig wiring; TPrime reads their outputs
+  # (<run>_tcat.nidq.xa_<channel>_0.txt). Adjust for another rig.
+  args:
+    - -prb_fld
+    - -prb_miss_ok
+    - -t=0,0
+    - -t_miss_ok
+    - -startsecs=0.0
+    - -ni
+    - -ap
+    - -lf
+    - -lffilter=butter,12,1,500
+    - -apfilter=butter,12,300,10000
+    - -prb=0:6
+    - -xa=0,0,0,1,0,0              # square-wave sync pulse
+    - -xa=0,0,1,4,0,0              # trial start
+    - -xa=0,0,2,1,1,0              # auditory stimulus
+    - -xa=0,0,3,1,1,0              # whisker stimulus
+    - -xa=0,0,4,2,0,0              # valve opening / context transition (block start)
+    - -xia=0,0,4,2,0,0             # context transition offset (block end)
+    - -xa=0,0,5,2,0,0              # behaviour camera 0 frame times
+    - -xa=0,0,6,2,0,0              # behaviour camera 1 frame times
+    - -xa=0,0,7,0.005,0.010,0      # piezo lick sensor
+    - -gblcar                      # global common average reference (never applied to LFP)
+    - -out_prb_fld
+
+# -----------------------------------------------------------------------------
+# 3. OverStrike: blank (zero) bad time spans, only for sessions listed in timespans
+# -----------------------------------------------------------------------------
+overstrike:
+  do: true
+  overstrike_path: /opt/tools/OverStrike-linux
+  # <mouse id> or <session name>: list of [start_s, end_s] from recording start (1e9 = to the end)
+  timespans:
+    AB105: [[0, 24], [1800, 1933], [2389, 3161]]
+    AB107: [[1247, 1930]]
+    AB129: [[5580, 1.0e9]]
+    AB142: [[3474, 3892]]
+    AB149: [[3200, 3524]]
+    PB191: [[2350, 2373], [2724, 2778]]
+    MH062: [[4702, 1.0e9]]
+
+# -----------------------------------------------------------------------------
+# 4. Stimulation-artefact removal around whisker-stimulus times (TPrime-aligned)
+# -----------------------------------------------------------------------------
+artifact_correction:
+  do: true
+  window_ms: 3            # used by the legacy artifact_correction module only
+  ms_before: 1
+  ms_after: 1
+  mode: linear            # spikeinterface remove_artifacts mode: zeros | linear | cubic | average
+
+# -----------------------------------------------------------------------------
+# 5. Motion estimation (saved to <probe>/<preset>/motion: QC figures, drift tests downstream)
+# -----------------------------------------------------------------------------
+motion:
+  do: true
+  preset: dredge          # dredge | dredge_fast | ...
+
+# -----------------------------------------------------------------------------
+# 6. Drift correction before sorting (spikeinterface correct_motion + interpolation)
+# -----------------------------------------------------------------------------
+drift_correction:
+  do: true
+  preset: dredge
+
+# -----------------------------------------------------------------------------
+# 7. Spike sorting
+# -----------------------------------------------------------------------------
+sorters:
+  do: true
+  overwrite_preprocessed: true
+  sorter_list:
+    - kilosort4
+  job_kwargs:
+    n_jobs: ${SLURM_CPUS_PER_TASK:-8}
+    chunk_duration: 3s
+    progress_bar: true
+  kilosort4:
+    singularity_image: false   # KS4 runs inside the pipeline container itself
+    sorter_params:
+      do_CAR: false            # CatGT -gblcar already applied
+      do_correction: false     # drift already corrected (step 6); true = KS4 corrects again on top
+      delete_recording_dat: false
+      save_preprocessed_copy: true
+
+# -----------------------------------------------------------------------------
+# 8-11. Post-sorting
+# -----------------------------------------------------------------------------
+bombcell:
+  do: true
+
+tprime:
+  do: true
+  tprime_path: /opt/tools/TPrime-linux
+  syncperiod: 1
+  default_tostream_probe: 0    # spike/event times mapped to this probe's clock (next probe if absent)
+
+cwaves:
+  do: true
+  cwaves_path: /opt/tools/C_Waves-linux
+  samples_per_spike: 82
+  pre_samples: 30
+  num_spikes: 1000
+  snr_radius: 8
+
+mean_waveform_metrics:
+  do: true
+
+ibl_conversion:
+  do: true                     # IBL alignment-GUI files (needs LF from CatGT -lf and iblapps, see container/)
+  overwrite: true

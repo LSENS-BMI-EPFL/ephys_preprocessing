@@ -15,6 +15,13 @@ from ephys_preprocessing.utils.ephys_utils import flatten_list
 import webbrowser
 from loguru import logger
 
+# Used when the config has no catgt.args (older configs): the full argument set of the 2024-2026 dataset.
+DEFAULT_ARGS = ['-prb_fld', '-prb_miss_ok', '-t=0,0', '-t_miss_ok', '-startsecs=0.0', '-ni', '-ap', '-lf',
+                '-lffilter=butter,12,1,500', '-apfilter=butter,12,300,10000', '-prb=0:6',
+                '-xa=0,0,0,1,0,0', '-xa=0,0,1,4,0,0', '-xa=0,0,2,1,1,0', '-xa=0,0,3,1,1,0', '-xa=0,0,4,2,0,0',
+                '-xia=0,0,4,2,0,0', '-xa=0,0,5,2,0,0', '-xa=0,0,6,2,0,0', '-xa=0,0,7,0.005,0.010,0',
+                '-gblcar', '-out_prb_fld']
+
 def main(input_dir, output_dir, config):
     """
     Run CatGT on raw ephys data and save to output directory.
@@ -47,36 +54,17 @@ def main(input_dir, output_dir, config):
 
     if not config['overwrite'] and len(os.listdir(output_dir)) > 0: 
         logger.info('Catgt output directory {} already exists. Skipping CatGT...'.format(output_dir))
-        return
+        return None  # caller falls back to the existing catgt_* folder
 
-    # Run CatGT
+    # Run CatGT: -dir/-run/-g/-dest are set here, every other argument comes from config['args']
+    # (see config/default.yaml; defaults to the full set used for the 2024-2026 dataset).
+    extra_args = [a for a in config.get('args', DEFAULT_ARGS) if not a.startswith(('-dir=', '-run=', '-g=', '-dest='))]
     command = [catGTexe_fullpath,
                '-dir={}'.format(input_dir),
                '-run={}'.format(run_name),
-               '-prb_fld',
-               '-prb_miss_ok',
                '-g={}'.format(epoch_number),
-               '-t=0,0',
-               '-t_miss_ok',
-               #'-startsecs=0.0',
-               '-ni',
-               #'-lf',
-               #'-lffilter=butter,12,1,500', #600
-               #'-apfilter=butter,12,300,10000',
-               '-ap',
-               '-prb=0:6',
-               '-xa=0,0,0,1,0,0',               # Square wave pulse from IMEC slot (on by default)
-               #'-xa=0,0,1,4,0,0',               # Trial start
-               #'-xa=0,0,2,1,1,0',               # Auditory stimulus (does not work)
-               #'-xa=0,0,3,1,1,0',               # Whisker stimulus
-               #'-xa=0,0,4,2,0,0',               # Valve opening / context transition (start of block)
-               #'-xia=0,0,4,2,0,0',              # Context transition offset (end of block)
-               #'-xa=0,0,5,2,0,0',               # Behaviour camera 0 frame times
-               #'-xa=0,0,6,2,0,0',               # Behaviour camera 1 frame times
-               #'-xa=0,0,7,0.005,0.010,0',       # Piezo lick sensor
-               #'-gblcar',                       # global common median referencing (default), never applied to LFP
+               *extra_args,
                '-dest={}'.format(output_dir),
-               '-out_prb_fld'
                ]
 
     logger.info('CatGT command line will run: {}'.format(list(flatten_list(command))))
@@ -84,7 +72,7 @@ def main(input_dir, output_dir, config):
     logger.info('Running CatGT on {}.'.format(epoch_name))
     result = subprocess.run(list(flatten_list(command)), shell=shell, cwd=output_dir)
     if result.returncode != 0:
-        logger.error('CatGT exited with return code {}'.format(result.returncode))
+        raise RuntimeError('CatGT exited with return code {} (see CatGT.log in {})'.format(result.returncode, output_dir))
 
 
     # logger.info('Opening CatGT log file at: {}'.format(os.path.join(config['catgt_path'], 'CatGT.log')))

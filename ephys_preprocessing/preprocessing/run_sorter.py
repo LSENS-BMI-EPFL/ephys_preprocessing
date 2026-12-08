@@ -179,15 +179,4 @@ def main(input_dir, config):
             )
 
 if __name__ == "__main__":
-    input_dir = Path('/Volumes/Petersen-Lab/analysis/Axel_Bisi/data/PB191/PB191_20241210_110601/Ephys/')
-    config_file = '/Users/lebert/home/code/preprocessing_tools/ephys_preprocessing/ephys_preprocessing/preprocessing/preprocess_config_si.yaml'
-    with open(config_file, 'r') as f:
-        config = yaml.load(f, Loader=yaml.FullLoader)
-
-
-    raw_path = Path('/Volumes/Petersen-Lab/data/PB191/Recording/Ephys/PB191_20241210_110601/PB191_g0')
-    stream_names = stream_names, stream_ids = si.get_neo_streams('spikeglx', raw_path)
-    rec = si.read_spikeglx(raw_path, "imec2.ap")
-    print(rec)
-
-    main(input_dir, config)
+    raise SystemExit('Run through the pipeline: ephys-preprocess --session <Ephys folder> --config <yaml> --steps sorter')

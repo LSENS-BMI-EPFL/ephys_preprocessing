@@ -1,0 +1,7 @@
+# Re-sort existing CatGT output and recompute everything downstream (no CatGT / OverStrike).
+# Note: the sorter step never overwrites an existing kilosort4/ folder: move it away first.
+base: ../default.yaml
+
+band_extractor: {do: false}
+catgt: {do: false}
+overstrike: {do: false}

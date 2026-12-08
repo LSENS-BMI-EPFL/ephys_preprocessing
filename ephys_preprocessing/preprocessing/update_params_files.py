@@ -50,11 +50,11 @@ def update_params_files(root_dir):
     return modified_count
 
 if __name__ == "__main__":
-    # Get the current directory or specify your root directory
-    root_dir = "/mnt/lsens/analysis/Jules_Lebert/data"
-    root_dir = "M:/analysis//Axel_Bisi/data"
-
+    import sys
+    if len(sys.argv) != 2:
+        raise SystemExit('usage: python -m ephys_preprocessing.preprocessing.update_params_files <root folder>')
+    root_dir = sys.argv[1]
     print(f"Starting search in: {root_dir}")
     modified = update_params_files(root_dir)
-    print(f"\nComplete! Modified {modified} files.")
+    print(f"Complete! Modified {modified} files.")
     print("Backup files were created with .bak extension")

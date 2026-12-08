@@ -1,25 +1,61 @@
 [project]
 name = "ephys-preprocessing"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "Neuropixels preprocessing pipeline (CatGT, DREDge, Kilosort 4, Bombcell, TPrime, C_Waves, IBL export) for SLURM clusters and workstations"
+readme = "README.md"
 requires-python = ">=3.11"
+authors = [{ name = "LSENS, EPFL" }]
+# Light core: enough to load configs, plan runs (--dry-run) and run the tests.
+# The processing stack is the `pipeline` extra; the container installs the exact versions in
+# container/requirements.lock.txt (the versions of the image used for the 2026 runs).
 dependencies = [
-    "bombcell>=0.72",
-    "click>=8.3.1",
-    #"cuda-python>=13.1.0",
-    "kilosort>=4.1.3",
-    "loguru>=0.7.3",
-    "matplotlib>=3.10.7",
-    "numba>=0.62.1",
-    "openpyxl>=3.1.5",
-    "pandas>=2.3.3",
-    "phylib>=2.6.3",
-    "pyautogui>=0.9.54",
-    "pyyaml>=6.0.3",
-    "spikeinterface>=0.103.2",
-    "spython>=0.3.14",
-    "torch==2.3.1",
-    "ONE-api",
-    "ibllib",
-    "ibl-neuropixel"
+    "click>=8.1",
+    "loguru>=0.7",
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "openpyxl>=3.1",
 ]
+
+[project.optional-dependencies]
+pipeline = [
+    "spikeinterface==0.104.3",
+    "kilosort==4.1.7",
+    "bombcell==0.89",
+    "torch==2.3.1",
+    "phylib>=2.6",
+    "numba>=0.60",
+    "matplotlib>=3.8",
+    "scipy>=1.13",
+    "ibllib>=4.0",
+    "iblatlas>=0.10",
+    "ibl-neuropixel>=1.10",
+    "ONE-api>=3.0",
+]
+dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3"]
+
+[project.scripts]
+ephys-preprocess = "ephys_preprocessing.pipeline:cli"
+
+[project.urls]
+Repository = "https://github.com/LSENS-BMI-EPFL/ephys_preprocessing"
+Changelog = "https://github.com/LSENS-BMI-EPFL/ephys_preprocessing/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["ephys_preprocessing*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["legacy", "tools"]
+
+[tool.ruff.lint]
+# Errors only (syntax errors, undefined names); style is not enforced on the existing code.
+select = ["E9", "F63", "F7", "F82"]

@@ -1,0 +1,8 @@
+# Reprocessing sessions of the 2024-2026 SSL dataset in place on the NAS (haas / workstation).
+# MH* mice: CatGT and sorting folders are under Myriam_Hamon/, motion outputs under Axel_Bisi/.
+base: ../default.yaml
+
+data_dir_rewrites:
+  - {mouse_regex: '^MH', from: Axel_Bisi, to: Myriam_Hamon}
+motion_output_rewrites:
+  - {mouse_regex: '^MH', from: Myriam_Hamon, to: Axel_Bisi}

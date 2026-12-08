@@ -1,0 +1,12 @@
+# Settings of the 2026 Kuma runs (CatGT already done on the NAS; artefact removal + DREDge
+# interpolation + KS4 with its own drift correction on top). Use to reproduce those outputs.
+base: ../default.yaml
+
+band_extractor: {do: false}
+catgt: {do: false}
+overstrike: {do: false}
+motion: {do: false}
+sorters:
+  kilosort4:
+    sorter_params:
+      do_correction: true
