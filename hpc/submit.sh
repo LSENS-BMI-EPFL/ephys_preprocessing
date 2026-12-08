@@ -12,6 +12,10 @@
 #                                        folders, to re-sort
 #   --sync-out               after the array, check outputs and copy the complete sessions to the NAS
 #                            (EPHYS_NAS_OUT); incomplete ones are listed in failed_inputs.txt to resubmit
+#   --two-stage              run the GPU steps (CatGT .. sorting) as one array on EPHYS_PARTITION, then the
+#                            CPU steps (Bombcell, TPrime, C_Waves, metrics, IBL) as a second array on
+#                            EPHYS_POST_PARTITION; task i of stage 2 starts when task i of stage 1 succeeds.
+#                            Frees the GPU node during the CPU-only hours.
 #   --throttle N             max simultaneous tasks (default EPHYS_THROTTLE or 10)
 #   --dry-run                prepare the run folder and print the sbatch commands, submit nothing
 #
@@ -28,17 +32,18 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-CONFIG="" INPUTS="" SYNC_IN="" SYNC_OUT=0 DRY=0 THROTTLE="${EPHYS_THROTTLE:-10}" EXTRA=()
+CONFIG="" INPUTS="" SYNC_IN="" SYNC_OUT=0 TWO=0 DRY=0 THROTTLE="${EPHYS_THROTTLE:-10}" EXTRA=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --config) CONFIG="$2"; shift 2 ;;
         --inputs) INPUTS="$2"; shift 2 ;;
         --sync-in) SYNC_IN="$2"; shift 2 ;;
         --sync-out) SYNC_OUT=1; shift ;;
+        --two-stage) TWO=1; shift ;;
         --throttle) THROTTLE="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         --) shift; EXTRA=("$@"); break ;;
-        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
         *) die "unknown option $1 (see --help)" ;;
     esac
 done
@@ -121,14 +126,31 @@ if [ -n "${SYNC_IN}" ]; then
     DEP=("--dependency=afterok:${JIN}")
 fi
 
+GPU_STEPS="band_extractor,catgt,overstrike,motion,sorter"
+POST_STEPS="bombcell,tprime,cwaves,waveform_metrics,ibl_conversion"
+[ "${TWO}" = 1 ] && export EPHYS_STEP_ARGS="--skip ${POST_STEPS}" || export EPHYS_STEP_ARGS=""
 JARR=$(run_sbatch "${COMMON[@]}" "${DEP[@]}" --array=1-${N}%${THROTTLE} --job-name=ephys \
        --partition="${EPHYS_PARTITION}" "${GPU_ARGS[@]}" --cpus-per-task="${EPHYS_CPUS:-16}" \
        --mem="${EPHYS_MEM:-48G}" --time="${EPHYS_TIME:-1-00:00:00}" "${EXTRA[@]}" \
        "${REPO}/hpc/slurm/pipeline_array.sbatch")
-echo "array job   : ${JARR} (${N} tasks, max ${THROTTLE} at once)"; echo "array ${JARR}" >> "${RUN_DIR}/jobs.txt"
+echo "array job   : ${JARR} (${N} tasks, max ${THROTTLE} at once$([ "${TWO}" = 1 ] && echo ', GPU steps'))"
+echo "array ${JARR}" >> "${RUN_DIR}/jobs.txt"
+LAST="${JARR}"
+
+if [ "${TWO}" = 1 ]; then
+    export EPHYS_STEP_ARGS="--skip ${GPU_STEPS}"
+    POST_GPU=(); [ -n "${EPHYS_POST_GPU:-${EPHYS_GPU:-}}" ] && POST_GPU=(--gres="${EPHYS_POST_GPU:-gpu:1}")
+    JPOST=$(run_sbatch "${COMMON[@]}" --dependency=aftercorr:${JARR} --array=1-${N}%${THROTTLE} --job-name=ephys-post \
+            --partition="${EPHYS_POST_PARTITION:-${EPHYS_PARTITION}}" "${POST_GPU[@]}" \
+            --cpus-per-task="${EPHYS_POST_CPUS:-${EPHYS_CPUS:-8}}" --mem="${EPHYS_POST_MEM:-${EPHYS_MEM:-48G}}" \
+            --time="${EPHYS_POST_TIME:-${EPHYS_TIME:-1-00:00:00}}" "${EXTRA[@]}" "${REPO}/hpc/slurm/pipeline_array.sbatch")
+    echo "post job    : ${JPOST} (CPU steps; task i after task i of ${JARR})"
+    echo "post ${JPOST}" >> "${RUN_DIR}/jobs.txt"
+    LAST="${JPOST}"
+fi
 
 if [ "${SYNC_OUT}" = 1 ]; then
-    JOUT=$(run_sbatch "${COMMON[@]}" --dependency=afterany:${JARR} --job-name=ephys-out \
+    JOUT=$(run_sbatch "${COMMON[@]}" --dependency=afterany:${LAST} --job-name=ephys-out \
            --partition="${EPHYS_SYNC_PARTITION:-${EPHYS_PARTITION}}" "${SYNC_GPU[@]}" \
            --cpus-per-task="${EPHYS_SYNC_CPUS:-2}" --mem=8G --time=1-00:00:00 --output=sync_out_%j.out \
            --wrap "bash '${REPO}/hpc/status.sh' '${RUN_DIR}' --write-failed; bash '${REPO}/hpc/sync_out.sh' '${RUN_DIR}/complete_inputs.txt' --apply")

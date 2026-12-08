@@ -37,6 +37,7 @@ echo "== ${TAG} | job ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID} | node ${SLUR
 echo "   row     : ${ROW}"
 echo "   config  : ${CONFIG}"
 echo "   image   : ${EPHYS_SIF}"
+echo "   steps   : ${EPHYS_STEP_ARGS:-as in config}"
 
 # Prevent KMeans/MKL deadlocks during Kilosort 4 clustering
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
@@ -82,7 +83,8 @@ EOF
 
 "${EPHYS_CONTAINER_CMD:-apptainer}" exec ${GPU_FLAG} --cleanenv --home "${JOB_TMP}:/home/ephys" \
     --env-file "${ENV_FILE}" "${BINDS[@]}" "${EPHYS_SIF}" \
-    python3.11 -m ephys_preprocessing.pipeline --session "${SESSION}" --config "${CONFIG}" ${PROBES:+--probes "${PROBES}"}
+    python3.11 -m ephys_preprocessing.pipeline --session "${SESSION}" --config "${CONFIG}" ${PROBES:+--probes "${PROBES}"} \
+    ${EPHYS_STEP_ARGS:-}
 STATUS=$?
 
 echo "== exit ${STATUS} | $(date)"
